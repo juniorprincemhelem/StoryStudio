@@ -58,7 +58,8 @@ export default async function handler(req: any, res: any) {
     }))
     if (source.length > Math.floor(duration)) return res.status(422).json({ error: 'The AI created more shots than the narration has seconds. Try again with a shorter or more condensed shot list.' })
     const totalWeight = source.reduce((sum: number, item: any) => sum + item.weight, 0)
-    const scenes = source.map((item: any) => ({ title: item.title, note: item.note, scriptExcerpt: item.scriptExcerpt, duration: Math.round((duration * item.weight / totalWeight) * 100) / 100 }))
+    const distributable = duration - source.length
+    const scenes = source.map((item: any) => ({ title: item.title, note: item.note, scriptExcerpt: item.scriptExcerpt, duration: Math.round((1 + distributable * item.weight / totalWeight) * 100) / 100 }))
     const roundedTotal = scenes.reduce((sum: number, item: any) => sum + item.duration, 0)
     scenes[scenes.length - 1].duration = Math.round((scenes[scenes.length - 1].duration + duration - roundedTotal) * 100) / 100
     return res.status(200).json({ summary: String(parsed.summary || 'Your script has been mapped into visual beats.'), duration, scenes })
