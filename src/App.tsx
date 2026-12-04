@@ -36,10 +36,23 @@ function App() {
     setAssistantReply('')
     setPendingChanges([])
     try {
+      // Repair missing, invalid or duplicate IDs before sending the project to Gemini.
+      const usedIds = new Set<number>()
+      let nextId = Math.max(0, ...scenes.map(scene => Number.isSafeInteger(scene.id) && scene.id > 0 ? scene.id : 0)) + 1
+      const scenesWithIds = scenes.map(scene => {
+        let id = scene.id
+        if (!Number.isSafeInteger(id) || id <= 0 || usedIds.has(id)) {
+          while (usedIds.has(nextId)) nextId += 1
+          id = nextId++
+        }
+        usedIds.add(id)
+        return { ...scene, id }
+      })
+      if (scenesWithIds.some((scene, index) => scene.id !== scenes[index].id)) setScenes(scenesWithIds)
       const response = await fetch('/api/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, project, scenes: scenes.map(({id,title,duration,note}) => ({id,title,duration,note})) }),
+        body: JSON.stringify({ message, project, scenes: scenesWithIds.map(({id,title,duration,note}) => ({id,title,duration,note})) }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'The assistant could not respond.')
