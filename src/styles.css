@@ -15,3 +15,25 @@
 .ai-change-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:10px}
 .ai-change-actions button{border:1px solid #ffffff20;background:#ffffff08;color:#aeb5c6;border-radius:6px;padding:7px 9px;font-size:9px}
 .ai-change-actions button:last-child{background:linear-gradient(120deg,#8268e8,#6551c8);border-color:#a78bfa55;color:white;font-weight:600}
+
+.script-section-label{display:flex;align-items:center;justify-content:space-between;margin:22px 0 8px}
+.script-input{display:block;width:100%;min-height:150px;resize:vertical;background:#ffffff08;border:1px solid #ffffff18;border-radius:8px;padding:11px;color:#e8eaf2;font:11px/1.6 'DM Sans',sans-serif;outline:none}
+.script-input:focus{border-color:#a78bfa88}
+.script-input::placeholder{color:#697286}
+.sync-button,.sync-apply{width:100%;min-height:38px;margin-top:9px;border:1px solid #a78bfa55;border-radius:7px;background:linear-gradient(110deg,#8068e4,#6250c6);color:#fff;font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:7px}
+.sync-button:disabled{opacity:.42;cursor:not-allowed}
+.sync-hint,.sync-error{font-size:9px;line-height:1.5;color:#8c94a8;margin:8px 2px}
+.sync-error{color:#e2a0a6;padding:8px;border-radius:6px;background:#e36b7510}
+.sync-results{margin-top:13px;padding:10px;border:1px solid #a78bfa35;border-radius:8px;background:#a78bfa0b}
+.sync-result-head{display:flex;align-items:center;justify-content:space-between;color:#d9d2f5;font-size:10px}
+.sync-result-head span{color:#a99af9;font-variant-numeric:tabular-nums}
+.sync-results>p{font-size:9px;line-height:1.5;color:#9ba3b5;margin:7px 0}
+.sync-scene-list{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow:auto}
+.sync-scene{display:flex;align-items:flex-start;gap:8px;padding:8px;border-radius:6px;background:#ffffff08}
+.sync-scene>div{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.sync-scene strong{font-size:9px;color:#d8dbea;line-height:1.4}
+.sync-scene span{font-size:9px;color:#9ba3b5;line-height:1.45}
+.sync-scene em{font-size:8px;color:#8b91a4;line-height:1.4}
+.sync-scene>b{font-size:9px;color:#b9a8ff;white-space:nowrap}
+.sync-apply{margin-top:10px}
+.sync-discard{width:100%;margin-top:6px;border:1px solid #ffffff18;background:#ffffff06;color:#9ba3b5;border-radius:6px;padding:8px;font-size:9px}
