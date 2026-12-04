@@ -16,12 +16,16 @@ function App() {
   const [assets, setAssets] = useState<{name:string; url:string; type:string}[]>([])
   const [tab, setTab] = useState('Scenes')
   const [zoom, setZoom] = useState(100)
+  const [assistantInput, setAssistantInput] = useState('')
+  const [assistantReply, setAssistantReply] = useState('')
+  const [assistantBusy, setAssistantBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
   const total = useMemo(() => scenes.reduce((n, s) => n + s.duration, 0), [scenes])
   const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
   function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
   function importFiles(files: FileList | null) { if (!files) return; const next = Array.from(files).map(file => ({name:file.name, url:URL.createObjectURL(file), type:file.type})); setAssets(a => [...a,...next]); }
+  async function askAssistant() { const message = assistantInput.trim(); if (!message || assistantBusy) return; setAssistantBusy(true); setAssistantReply(''); try { const response = await fetch('/api/ai', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ message, project, scenes:scenes.map(({title,duration,note})=>({title,duration,note})) }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'The assistant could not respond.'); setAssistantReply(data.reply || 'I could not generate a response.'); setAssistantInput(''); } catch (error) { setAssistantReply(error instanceof Error ? error.message : 'Something went wrong. Please try again.'); } finally { setAssistantBusy(false); } }
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><div className="brand-icon"><Film size={19}/></div><span>story<span className="brand-accent">studio</span></span><span className="beta">BETA</span></div>
@@ -64,7 +68,7 @@ function App() {
         {tab==='Media' && <div className="inspector-content"><div className="section-label">MEDIA LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Upload size={22}/><strong>Import media</strong><span>Images, audio and video</span></button><div className="asset-list">{assets.map((a,i)=><div className="asset" key={i}>{a.type.startsWith('image/')?<img src={a.url} alt=""/>:<Film size={18}/>}<span>{a.name}</span></div>)}</div></div>}
         {tab==='Audio' && <div className="inspector-content"><div className="section-label">AUDIO LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>Import audio</strong><span>Voiceover, music and SFX</span></button><p className="helper-text">Audio tracks can be arranged on the timeline. Waveform editing and syncing are planned next.</p></div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
-        <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>AI creative partner</span></div><span className="soon">SOON</span></div><p>Describe a change and let your assistant help shape the story.</p><div className="assistant-input"><span>Ask anything about your story…</span><WandSparkles size={16}/></div></div>
+        <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>Gemini-powered creative partner</span></div><span className="soon">BETA</span></div><p>Ask for story feedback, scene ideas, visual direction or pacing suggestions.</p><form className="assistant-form" onSubmit={e=>{e.preventDefault();void askAssistant()}}><input className="assistant-prompt" value={assistantInput} onChange={e=>setAssistantInput(e.target.value)} placeholder="Ask anything about your story…" aria-label="Ask the Studio assistant"/><button className="assistant-send" type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy?'Thinking…':<WandSparkles size={16}/>}</button></form>{assistantReply && <div className="assistant-reply" aria-live="polite">{assistantReply}</div>}</div>
       </aside>
     </main>
     <footer className="statusbar"><span><span className="status-dot"/> All changes saved locally</span><span>STORYSTUDIO <b>0.1.0</b></span></footer>
