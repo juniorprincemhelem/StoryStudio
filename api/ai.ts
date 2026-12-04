@@ -1,0 +1,48 @@
+export default async function handler(req: any, res: any) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST')
+    return res.status(405).json({ error: 'Method not allowed.' })
+  }
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) return res.status(503).json({ error: 'Gemini is not connected yet. Add GEMINI_API_KEY in Vercel Environment Variables, then redeploy.' })
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : ''
+  if (!message) return res.status(400).json({ error: 'Write a message first.' })
+  if (message.length > 4000) return res.status(400).json({ error: 'Please keep each request under 4,000 characters.' })
+  const project = typeof req.body?.project === 'string' ? req.body.project.slice(0, 120) : 'Untitled story'
+  const scenes = Array.isArray(req.body?.scenes) ? req.body.scenes.slice(0, 150).map((scene: any) => ({
+    title: String(scene.title ?? '').slice(0, 160),
+    duration: Math.max(0, Math.min(600, Number(scene.duration) || 0)),
+    note: String(scene.note ?? '').slice(0, 500),
+  })) : []
+  const prompt = [
+    'You are StoryStudio, a practical AI storytelling and video-editing assistant.',
+    'Help creators turn narrated scripts and still images into engaging videos, commonly 5–7 minutes long.',
+    'Give concrete, editable suggestions for pacing, scene order, visual direction, camera movement, transitions, sound design and continuity.',
+    'Do not claim to have changed the project or edited its timeline. Explain suggested changes clearly.',
+    'Be concise but useful. Use numbered steps when recommending a sequence.',
+    '',
+    'PROJECT CONTEXT:',
+    JSON.stringify({ project, scenes }),
+    '',
+    'USER REQUEST:',
+    message,
+  ].join('\n')
+  try {
+    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 1200 } }),
+    })
+    const data: any = await response.json()
+    if (!response.ok) return res.status(response.status === 429 ? 429 : 502).json({
+      error: response.status === 429 ? 'Gemini rate limit reached. Please wait a little and try again.' : 'Gemini could not complete that request. Check your API key and model settings.',
+      detail: process.env.NODE_ENV === 'development' ? data?.error?.message : undefined,
+    })
+    const reply = data?.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('\n').trim()
+    if (!reply) return res.status(502).json({ error: 'Gemini returned an empty response. Please try again.' })
+    return res.status(200).json({ reply })
+  } catch {
+    return res.status(500).json({ error: 'Could not reach Gemini. Please try again.' })
+  }
+}
