@@ -20,11 +20,11 @@ export default async function handler(req: any, res: any) {
     'Analyze the user request and current project. Return ONLY valid JSON, with no markdown fences, in this exact shape:',
     '{"reply":"A concise explanation for the creator","actions":[{"type":"set_scene_duration","sceneId":1,"duration":6},{"type":"rename_scene","sceneId":2,"title":"New title"},{"type":"update_scene_note","sceneId":3,"note":"New direction"}]}',
     'Allowed action types are set_scene_duration (duration must be 1 to 600 seconds), rename_scene (title max 160 chars), and update_scene_note (note max 500 chars).',
-    'Use only scene IDs that exist in the supplied project. Only include actions the user explicitly asked for or clearly approved through their request. Suggestions and analysis alone are NOT permission to modify the project: when the user asks for advice, return actions as an empty array.',
+    'SCENE ID RULE: Every supplied scene has a valid positive integer id. The exact valid IDs are listed below. You MUST use the matching numeric id as sceneId; never claim IDs are missing or invalid. Match scene names and order to the supplied IDs. If the user asks to apply timings from the current request, return one set_scene_duration action per matching scene. Only include actions the user explicitly asked for or clearly approved. Suggestions and analysis alone are NOT permission to modify the project: when the user asks for advice, return actions as an empty array.',
     'Do not invent scene IDs. Keep reply useful and concise. Never claim an action has already been applied.',
     '',
     'PROJECT CONTEXT:',
-    JSON.stringify({ project, scenes }),
+    JSON.stringify({ project, validSceneIds: scenes.map((scene: any) => scene.id), scenes }),
     '',
     'USER REQUEST:',
     message,
@@ -62,7 +62,7 @@ export default async function handler(req: any, res: any) {
     try { parsed = JSON.parse(raw) } catch { return res.status(502).json({ error: 'Gemini returned an unreadable edit plan. Please try again.' }) }
     const validIds = new Set(scenes.map((scene: any) => scene.id))
     const actions = Array.isArray(parsed.actions) ? parsed.actions.slice(0, 100).flatMap((action: any) => {
-      const sceneId = Number(action.sceneId)
+      const requestedId = action.sceneId ?? action.scene_id ?? action.id\n      const sceneId = Number(requestedId)
       if (!validIds.has(sceneId)) return []
       if (action.type === 'set_scene_duration') {
         const duration = Number(action.duration)
