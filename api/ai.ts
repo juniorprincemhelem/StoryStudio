@@ -35,14 +35,29 @@ export default async function handler(req: any, res: any) {
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 1200 } }),
     })
     const data: any = await response.json()
-    if (!response.ok) return res.status(response.status === 429 ? 429 : 502).json({
-      error: response.status === 429 ? 'Gemini rate limit reached. Please wait a little and try again.' : 'Gemini could not complete that request. Check your API key and model settings.',
-      detail: process.env.NODE_ENV === 'development' ? data?.error?.message : undefined,
-    })
+    if (!response.ok) {
+      const providerMessage = String(data?.error?.message || 'Google returned an unspecified error.')
+        .replaceAll(apiKey, '[REDACTED]')
+        .slice(0, 700)
+      console.error('StoryStudio Gemini API error:', {
+        status: response.status,
+        statusText: response.statusText,
+        model,
+        message: providerMessage,
+      })
+      return res.status(response.status === 429 ? 429 : 502).json({
+        error: response.status === 429
+          ? 'Gemini rate limit reached. Please wait a little and try again.'
+          : `Gemini API error (${response.status}): ${providerMessage}`,
+      })
+    }
     const reply = data?.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('\n').trim()
     if (!reply) return res.status(502).json({ error: 'Gemini returned an empty response. Please try again.' })
     return res.status(200).json({ reply })
-  } catch {
-    return res.status(500).json({ error: 'Could not reach Gemini. Please try again.' })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown server error.'
+    console.error('StoryStudio Gemini request failed:', message.replaceAll(apiKey, '[REDACTED]'))
+    return res.status(500).json({ error: 'Could not reach Gemini: ' + message.slice(0, 300) })
+  }
   }
 }
