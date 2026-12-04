@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string }
@@ -18,6 +18,8 @@ function App() {
   const [project, setProject] = useState('Untitled story')
   const [playing, setPlaying] = useState(false)
   const [assets, setAssets] = useState<{name:string; url:string; type:string}[]>([])
+  const [audioTrack, setAudioTrack] = useState<{name:string; url:string; duration:number; peaks:number[]} | null>(null)
+  const audioRef = useRef<HTMLAudioElement>(null)
   const [tab, setTab] = useState('Scenes')
   const [zoom, setZoom] = useState(100)
   const [assistantInput, setAssistantInput] = useState('')
@@ -25,10 +27,41 @@ function App() {
   const [assistantBusy, setAssistantBusy] = useState(false)\n  const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
-  const total = useMemo(() => scenes.reduce((n, s) => n + s.duration, 0), [scenes])
+  const total = useMemo(() => Math.max(scenes.reduce((n, s) => n + s.duration, 0), audioTrack?.duration ?? 0), [scenes, audioTrack])
   const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
   function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
-  function importFiles(files: FileList | null) { if (!files) return; const next = Array.from(files).map(file => ({name:file.name, url:URL.createObjectURL(file), type:file.type})); setAssets(a => [...a,...next]); }
+  async function analyseAudio(file: File) {
+    const url = URL.createObjectURL(file)
+    const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioContextClass) throw new Error('Audio analysis is not supported in this browser.')
+    const context = new AudioContextClass()
+    try {
+      const buffer = await context.decodeAudioData(await file.arrayBuffer())
+      const samples = buffer.getChannelData(0)
+      const peaks = Array.from({length:120},(_,i)=>{
+        const start=Math.floor(i*samples.length/120), end=Math.max(start+1,Math.floor((i+1)*samples.length/120))
+        let sum=0, count=0
+        for(let j=start;j<end;j+=4){sum+=samples[j]*samples[j];count++}
+        return Math.max(0.08,Math.min(1,Math.sqrt(sum/Math.max(1,count))))
+      })
+      setAudioTrack({name:file.name,url,duration:buffer.duration,peaks})
+      const db=await new Promise<IDBDatabase>((resolve,reject)=>{const req=indexedDB.open('story-studio-media',1);req.onupgradeneeded=()=>req.result.createObjectStore('audio');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})
+      await new Promise<void>((resolve,reject)=>{const tx=db.transaction('audio','readwrite');tx.objectStore('audio').put({blob:file,name:file.name},'voiceover');tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error)})
+      db.close()
+    } finally { await context.close() }
+  }
+  useEffect(()=>{
+    const req=indexedDB.open('story-studio-media',1)
+    req.onupgradeneeded=()=>req.result.createObjectStore('audio')
+    req.onsuccess=()=>{const db=req.result;const get=db.transaction('audio','readonly').objectStore('audio').get('voiceover');get.onsuccess=async()=>{if(!get.result?.blob){db.close();return}try{await analyseAudio(new File([get.result.blob],get.result.name||'Narration',{type:get.result.blob.type}))}catch{db.close()}};get.onerror=()=>db.close()}
+  },[])
+  function importFiles(files: FileList | null) {
+    if(!files)return
+    const selected=Array.from(files)
+    setAssets(a=>[...a,...selected.filter(file=>!file.type.startsWith('audio/')).map(file=>({name:file.name,url:URL.createObjectURL(file),type:file.type}))])
+    const audio=selected.find(file=>file.type.startsWith('audio/'))
+    if(audio)void analyseAudio(audio).catch(error=>setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.'))
+  }
   async function askAssistant() {
     const message = assistantInput.trim()
     if (!message || assistantBusy) return
@@ -105,12 +138,12 @@ function App() {
             {current?.image ? <img src={current.image} alt={current.title}/> : <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import an image to bring this scene to life</span></div>}
             <div className="preview-label">SCENE {String(scenes.findIndex(s=>s.id===active)+1).padStart(2,'0')}</div>
           </div>
-          <div className="playback-controls"><div className="transport"><button className="transport-btn" onClick={()=>setActive(scenes[Math.max(0,scenes.findIndex(s=>s.id===active)-1)]?.id ?? active)}>‹</button><button className="play-btn" onClick={()=>setPlaying(!playing)}><Play size={16} fill="currentColor"/></button><button className="transport-btn" onClick={()=>setActive(scenes[Math.min(scenes.length-1,scenes.findIndex(s=>s.id===active)+1)]?.id ?? active)}>›</button></div><span className="timecode">{time(scenes.slice(0,scenes.findIndex(s=>s.id===active)).reduce((n,s)=>n+s.duration,0))} <span>/</span> {time(total)}</span><div className="playback-tools"><button className="icon-btn"><Volume2 size={16}/></button><button className="icon-btn"><Settings2 size={16}/></button></div></div>
+          <div className="playback-controls"><div className="transport"><button className="transport-btn" onClick={()=>setActive(scenes[Math.max(0,scenes.findIndex(s=>s.id===active)-1)]?.id ?? active)}>‹</button><button className="play-btn" onClick={()=>{const next=!playing;setPlaying(next);if(next)void audioRef.current?.play().catch(()=>setPlaying(false));else audioRef.current?.pause()}}><Play size={16} fill="currentColor"/></button><button className="transport-btn" onClick={()=>setActive(scenes[Math.min(scenes.length-1,scenes.findIndex(s=>s.id===active)+1)]?.id ?? active)}>›</button></div><span className="timecode">{time(scenes.slice(0,scenes.findIndex(s=>s.id===active)).reduce((n,s)=>n+s.duration,0))} <span>/</span> {time(total)}</span><div className="playback-tools"><button className="icon-btn"><Volume2 size={16}/></button><button className="icon-btn"><Settings2 size={16}/></button></div></div>
         </div>
         <div className="timeline-panel">
           <div className="timeline-header"><div className="timeline-title">TIMELINE <span>{time(total)} total</span></div><div className="timeline-tools"><button className="icon-btn" onClick={()=>setZoom(Math.max(60,zoom-10))}>−</button><span>{zoom}%</span><button className="icon-btn" onClick={()=>setZoom(Math.min(160,zoom+10))}>+</button></div></div>
           <div className="track-row"><div className="track-label"><Images size={14}/> Visuals</div><div className="track-content">{scenes.map((s,i)=><button key={s.id} className={active===s.id?'timeline-clip active-clip':'timeline-clip'} style={{flex:s.duration, background:s.image?'#27313c':s.color}} onClick={()=>setActive(s.id)}><span>{String(i+1).padStart(2,'0')}</span>{s.title}</button>)}</div></div>
-          <div className="track-row"><div className="track-label"><Music2 size={14}/> Voiceover</div><div className="track-content audio-track">{assets.some(a=>a.type.startsWith('audio/')) ? <div className="audio-clip"><span>Imported audio</span><div className="waveform">{Array.from({length:90},(_,i)=><i key={i} style={{height:`${12+(i*17%28)}px`}}/>)}</div></div> : <button className="empty-track" onClick={()=>inputRef.current?.click()}>+ Add narration or music</button>}</div></div>
+          <div className="track-row"><div className="track-label"><Music2 size={14}/> Voiceover</div><div className="track-content audio-track">{audioTrack ? <div className="audio-clip"><span>{audioTrack.name} · {time(audioTrack.duration)}</span><div className="waveform">{audioTrack.peaks.map((peak,i)=><i key={i} style={{height:`${Math.max(3,peak*29)}px`}}/>)}</div></div> : <button className="empty-track" onClick={()=>inputRef.current?.click()}>+ Add narration or music</button>}</div></div>
           <div className="timeline-footer"><span><Clock3 size={13}/> 00:00</span><span>Drag scenes to arrange · Select a clip to edit</span><span>{scenes.length} scenes</span></div>
         </div>
       </section>
@@ -121,6 +154,7 @@ function App() {
         {tab==='Media' && <div className="inspector-content"><div className="section-label">MEDIA LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Upload size={22}/><strong>Import media</strong><span>Images, audio and video</span></button><div className="asset-list">{assets.map((a,i)=><div className="asset" key={i}>{a.type.startsWith('image/')?<img src={a.url} alt=""/>:<Film size={18}/>}<span>{a.name}</span></div>)}</div></div>}
         {tab==='Audio' && <div className="inspector-content"><div className="section-label">AUDIO LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>Import audio</strong><span>Voiceover, music and SFX</span></button><p className="helper-text">Audio tracks can be arranged on the timeline. Waveform editing and syncing are planned next.</p></div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
+        {audioTrack && <audio ref={audioRef} src={audioTrack.url} onEnded={()=>setPlaying(false)} preload="metadata"/>}
         <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>Gemini-powered creative partner</span></div><span className="soon">BETA</span></div><p>Ask for story feedback, scene ideas, visual direction or pacing suggestions.</p><form className="assistant-form" onSubmit={e=>{e.preventDefault();void askAssistant()}}><input className="assistant-prompt" value={assistantInput} onChange={e=>setAssistantInput(e.target.value)} placeholder="Ask anything about your story…" aria-label="Ask the Studio assistant"/><button className="assistant-send" type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy?'Thinking…':<WandSparkles size={16}/>}</button></form>{assistantReply && <div className="assistant-reply" aria-live="polite">{assistantReply}</div>}
           {pendingChanges.length > 0 && <div className="ai-change-review">
             <div className="ai-change-heading"><strong>Proposed timeline edits</strong><span>{pendingChanges.length} changes</span></div>
