@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string }
+type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number }
 type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
@@ -19,6 +20,10 @@ function App() {
   const [playing, setPlaying] = useState(false)
   const [assets, setAssets] = useState<{name:string; url:string; type:string}[]>([])
   const [audioTrack, setAudioTrack] = useState<{name:string; url:string; duration:number; peaks:number[]} | null>(null)
+  const [scriptText, setScriptText] = useState('')
+  const [syncPlan, setSyncPlan] = useState<SyncScene[]>([])
+  const [syncSummary, setSyncSummary] = useState('')
+  const [syncBusy, setSyncBusy] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   const [tab, setTab] = useState('Scenes')
   const [zoom, setZoom] = useState(100)
@@ -62,6 +67,49 @@ function App() {
     setAssets(a=>[...a,...selected.filter(file=>!file.type.startsWith('audio/')).map(file=>({name:file.name,url:URL.createObjectURL(file),type:file.type}))])
     const audio=selected.find(file=>file.type.startsWith('audio/'))
     if(audio)void analyseAudio(audio).catch(error=>setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.'))
+  }
+  async function analyseScript() {
+    if (!audioTrack) { setAssistantReply('Import your narration before analysing the script.'); return }
+    if (!scriptText.trim()) { setAssistantReply('Paste your narration script into the script box first.'); return }
+    if (syncBusy) return
+    setSyncBusy(true)
+    setSyncPlan([])
+    setSyncSummary('')
+    setAssistantReply('')
+    try {
+      const response = await fetch('/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ script: scriptText, duration: audioTrack.duration }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Could not create the scene plan.')
+      if (!Array.isArray(data.scenes) || !data.scenes.length) throw new Error('The AI did not return any scenes.')
+      setSyncPlan(data.scenes)
+      setSyncSummary(data.summary || 'Your narration has been mapped into visual beats.')
+    } catch (error) {
+      setAssistantReply(error instanceof Error ? error.message : 'Script analysis failed. Please try again.')
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+  function applySyncPlan() {
+    if (!syncPlan.length) return
+    const palette = ['#33465d','#5b3d48','#4c554b','#66513a','#394c66','#5a4055','#435b52']
+    const next = syncPlan.map((beat,index) => ({
+      id: index + 1,
+      title: beat.title || `Scene ${index + 1}`,
+      duration: beat.duration,
+      color: scenes[index]?.color || palette[index % palette.length],
+      note: beat.note || beat.scriptExcerpt || '',
+      image: scenes[index]?.image,
+    }))
+    setScenes(next)
+    setActive(next[0].id)
+    setPendingChanges([])
+    setSyncPlan([])
+    setTab('Scenes')
+    setAssistantReply('Scene plan applied. Review the shot list and replace or adjust any visuals that do not match.')
   }
   async function askAssistant() {
     const message = assistantInput.trim()
@@ -153,7 +201,23 @@ function App() {
         <div className="inspector-tabs">{['Scenes','Media','Audio'].map(t=><button key={t} className={tab===t?'tab active-tab':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
         {tab==='Scenes' && current && <div className="inspector-content"><div className="section-label">SCENE DETAILS</div><div className="field"><label>Scene title</label><input value={current.title} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,title:e.target.value}:x))}/></div><div className="field"><label>Duration <span>{current.duration}s</span></label><input type="range" min="1" max="30" value={current.duration} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,duration:Number(e.target.value)}:x))}/></div><div className="field"><label>Scene direction</label><textarea value={current.note} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,note:e.target.value}:x))}/></div><div className="section-label motion-label">MOTION & ANIMATION <span className="soon">NEXT</span></div><div className="motion-card"><WandSparkles size={17}/><div><strong>Bring still images to life</strong><p>Keyframes, camera moves and transitions are coming in the next milestone.</p></div></div><button className="delete-scene" onClick={()=>{if(scenes.length>1){const next=scenes.filter(s=>s.id!==active);setScenes(next);setActive(next[0].id)}}}>Remove scene</button></div>}
         {tab==='Media' && <div className="inspector-content"><div className="section-label">MEDIA LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Upload size={22}/><strong>Import media</strong><span>Images, audio and video</span></button><div className="asset-list">{assets.map((a,i)=><div className="asset" key={i}>{a.type.startsWith('image/')?<img src={a.url} alt=""/>:<Film size={18}/>}<span>{a.name}</span></div>)}</div></div>}
-        {tab==='Audio' && <div className="inspector-content"><div className="section-label">AUDIO LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>Import audio</strong><span>Voiceover, music and SFX</span></button><p className="helper-text">Audio tracks can be arranged on the timeline. Waveform editing and syncing are planned next.</p></div>}
+        {tab==='Audio' && <div className="inspector-content">
+          <div className="section-label">AUDIO LIBRARY</div>
+          <button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>{audioTrack ? 'Replace narration' : 'Import audio'}</strong><span>{audioTrack ? `${audioTrack.name} · ${time(audioTrack.duration)}` : 'Voiceover, music and SFX'}</span></button>
+          <div className="section-label script-section-label">SCRIPT TO SCENES <span className="soon">AI BETA</span></div>
+          <p className="helper-text">Paste the script that matches your voiceover. AI will turn it into a chronological shot list and fit the timings to your narration length.</p>
+          <textarea className="script-input" value={scriptText} onChange={e=>setScriptText(e.target.value)} placeholder="Paste your full narration script here…" rows={8}/>
+          <button className="sync-button" onClick={()=>void analyseScript()} disabled={syncBusy || !audioTrack || !scriptText.trim()}><WandSparkles size={15}/>{syncBusy ? 'Analysing script…' : 'Analyse & create scene plan'}</button>
+          {!audioTrack && <p className="sync-hint">Upload a voiceover first to enable scene timing.</p>}
+          {assistantReply && <div className="sync-error">{assistantReply}</div>}
+          {syncPlan.length > 0 && <div className="sync-results">
+            <div className="sync-result-head"><strong>{syncPlan.length} visual beats</strong><span>{time(syncPlan.reduce((sum,scene)=>sum+scene.duration,0))} total</span></div>
+            <p>{syncSummary}</p>
+            <div className="sync-scene-list">{syncPlan.map((beat,index)=><div className="sync-scene" key={index}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span>{beat.note}</span>{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></div>)}</div>
+            <button className="sync-apply" onClick={applySyncPlan}>Apply scene plan to timeline</button>
+            <button className="sync-discard" onClick={()=>setSyncPlan([])}>Discard plan</button>
+          </div>}
+        </div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
         {audioTrack && <audio ref={audioRef} src={audioTrack.url} onEnded={()=>setPlaying(false)} preload="metadata"/>}
         <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>Gemini-powered creative partner</span></div><span className="soon">BETA</span></div><p>Ask for story feedback, scene ideas, visual direction or pacing suggestions.</p><form className="assistant-form" onSubmit={e=>{e.preventDefault();void askAssistant()}}><input className="assistant-prompt" value={assistantInput} onChange={e=>setAssistantInput(e.target.value)} placeholder="Ask anything about your story…" aria-label="Ask the Studio assistant"/><button className="assistant-send" type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy?'Thinking…':<WandSparkles size={16}/>}</button></form>{assistantReply && <div className="assistant-reply" aria-live="polite">{assistantReply}</div>}
