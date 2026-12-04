@@ -24,7 +24,8 @@ function App() {
   const [zoom, setZoom] = useState(100)
   const [assistantInput, setAssistantInput] = useState('')
   const [assistantReply, setAssistantReply] = useState('')
-  const [assistantBusy, setAssistantBusy] = useState(false)\n  const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
+  const [assistantBusy, setAssistantBusy] = useState(false)
+  const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
   const total = useMemo(() => Math.max(scenes.reduce((n, s) => n + s.duration, 0), audioTrack?.duration ?? 0), [scenes, audioTrack])
