@@ -1,0 +1,73 @@
+import { useMemo, useRef, useState } from 'react'
+import { Film, FolderOpen, Images, Layers3, Music2, Play, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
+
+type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string }
+const initialScenes: Scene[] = [
+  { id: 1, title: 'The quiet beginning', duration: 5, color: '#33465d', note: 'Establish the setting' },
+  { id: 2, title: 'Something in the shadows', duration: 7, color: '#5b3d48', note: 'Build suspense' },
+  { id: 3, title: 'A closer look', duration: 6, color: '#4c554b', note: 'Reveal the subject' },
+  { id: 4, title: 'The turning point', duration: 8, color: '#66513a', note: 'Main story beat' },
+]
+function App() {
+  const [scenes, setScenes] = useState(initialScenes)
+  const [active, setActive] = useState(1)
+  const [project, setProject] = useState('Untitled story')
+  const [playing, setPlaying] = useState(false)
+  const [assets, setAssets] = useState<{name:string; url:string; type:string}[]>([])
+  const [tab, setTab] = useState('Scenes')
+  const [zoom, setZoom] = useState(100)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const current = scenes.find(s => s.id === active) ?? scenes[0]
+  const total = useMemo(() => scenes.reduce((n, s) => n + s.duration, 0), [scenes])
+  const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
+  function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
+  function importFiles(files: FileList | null) { if (!files) return; const next = Array.from(files).map(file => ({name:file.name, url:URL.createObjectURL(file), type:file.type})); setAssets(a => [...a,...next]); }
+  return <div className="app-shell">
+    <header className="topbar">
+      <div className="brand"><div className="brand-icon"><Film size={19}/></div><span>story<span className="brand-accent">studio</span></span><span className="beta">BETA</span></div>
+      <div className="project-name"><input value={project} onChange={e=>setProject(e.target.value)} aria-label="Project name"/><ChevronDown size={14}/></div>
+      <div className="top-actions"><span className="saved"><span/> Saved locally</span><button className="icon-btn" title="Settings"><Settings2 size={17}/></button><button className="export-btn" onClick={()=>alert('Video export is the next build milestone. Your scenes and imported assets are ready.')}>Export video <ChevronDown size={14}/></button></div>
+    </header>
+    <main className="workspace">
+      <aside className="left-panel">
+        <div className="panel-heading"><span>WORKSPACE</span><MoreHorizontal size={17}/></div>
+        <button className="side-link active"><Layers3 size={17}/> Editor</button>
+        <button className="side-link" onClick={()=>setTab('Media')}><Images size={17}/> Media library <span className="count">{assets.length}</span></button>
+        <button className="side-link" onClick={()=>setTab('Audio')}><Music2 size={17}/> Audio</button>
+        <div className="side-divider"/>
+        <div className="panel-heading"><span>YOUR PROJECT</span><Plus size={16} onClick={addScene}/></div>
+        <div className="scene-list">{scenes.map((s,i)=><button key={s.id} className={active===s.id?'scene-nav selected':'scene-nav'} onClick={()=>setActive(s.id)}><span className="scene-number">{String(i+1).padStart(2,'0')}</span><span className="scene-nav-title">{s.title}</span><span className="scene-nav-time">{s.duration}s</span></button>)}</div>
+        <button className="add-scene-side" onClick={addScene}><Plus size={15}/> Add scene</button>
+        <div className="storage-card"><Sparkles size={16}/><div><strong>Your creative space</strong><p>Projects are stored in this browser for now.</p></div></div>
+      </aside>
+      <section className="editor-area">
+        <div className="editor-toolbar"><div className="breadcrumbs">Projects <span>/</span> <strong>{project || 'Untitled story'}</strong></div><div className="toolbar-right"><span className="ratio-pill">16:9 <ChevronDown size={12}/></span><span className="quality-pill">1080p</span><button className="icon-btn"><MoreHorizontal size={18}/></button></div></div>
+        <div className="canvas-wrap">
+          <div className="canvas-topline"><div><span className="live-dot"/> PREVIEW <span className="muted">· Scene {scenes.findIndex(s=>s.id===active)+1} of {scenes.length}</span></div><button className="icon-btn"><MonitorPlay size={16}/></button></div>
+          <div className="preview-stage" style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`}}>
+            {current?.image ? <img src={current.image} alt={current.title}/> : <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import an image to bring this scene to life</span></div>}
+            <div className="preview-label">SCENE {String(scenes.findIndex(s=>s.id===active)+1).padStart(2,'0')}</div>
+          </div>
+          <div className="playback-controls"><div className="transport"><button className="transport-btn" onClick={()=>setActive(scenes[Math.max(0,scenes.findIndex(s=>s.id===active)-1)]?.id ?? active)}>‹</button><button className="play-btn" onClick={()=>setPlaying(!playing)}><Play size={16} fill="currentColor"/></button><button className="transport-btn" onClick={()=>setActive(scenes[Math.min(scenes.length-1,scenes.findIndex(s=>s.id===active)+1)]?.id ?? active)}>›</button></div><span className="timecode">{time(scenes.slice(0,scenes.findIndex(s=>s.id===active)).reduce((n,s)=>n+s.duration,0))} <span>/</span> {time(total)}</span><div className="playback-tools"><button className="icon-btn"><Volume2 size={16}/></button><button className="icon-btn"><Settings2 size={16}/></button></div></div>
+        </div>
+        <div className="timeline-panel">
+          <div className="timeline-header"><div className="timeline-title">TIMELINE <span>{time(total)} total</span></div><div className="timeline-tools"><button className="icon-btn" onClick={()=>setZoom(Math.max(60,zoom-10))}>−</button><span>{zoom}%</span><button className="icon-btn" onClick={()=>setZoom(Math.min(160,zoom+10))}>+</button></div></div>
+          <div className="track-row"><div className="track-label"><Images size={14}/> Visuals</div><div className="track-content">{scenes.map((s,i)=><button key={s.id} className={active===s.id?'timeline-clip active-clip':'timeline-clip'} style={{flex:s.duration, background:s.image?'#27313c':s.color}} onClick={()=>setActive(s.id)}><span>{String(i+1).padStart(2,'0')}</span>{s.title}</button>)}</div></div>
+          <div className="track-row"><div className="track-label"><Music2 size={14}/> Voiceover</div><div className="track-content audio-track">{assets.some(a=>a.type.startsWith('audio/')) ? <div className="audio-clip"><span>Imported audio</span><div className="waveform">{Array.from({length:90},(_,i)=><i key={i} style={{height:`${12+(i*17%28)}px`}}/>)}</div></div> : <button className="empty-track" onClick={()=>inputRef.current?.click()}>+ Add narration or music</button>}</div></div>
+          <div className="timeline-footer"><span><Clock3 size={13}/> 00:00</span><span>Drag scenes to arrange · Select a clip to edit</span><span>{scenes.length} scenes</span></div>
+        </div>
+      </section>
+      <aside className="right-panel">
+        <div className="inspector-title"><span>INSPECTOR</span><Settings2 size={16}/></div>
+        <div className="inspector-tabs">{['Scenes','Media','Audio'].map(t=><button key={t} className={tab===t?'tab active-tab':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
+        {tab==='Scenes' && current && <div className="inspector-content"><div className="section-label">SCENE DETAILS</div><div className="field"><label>Scene title</label><input value={current.title} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,title:e.target.value}:x))}/></div><div className="field"><label>Duration <span>{current.duration}s</span></label><input type="range" min="1" max="30" value={current.duration} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,duration:Number(e.target.value)}:x))}/></div><div className="field"><label>Scene direction</label><textarea value={current.note} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,note:e.target.value}:x))}/></div><div className="section-label motion-label">MOTION & ANIMATION <span className="soon">NEXT</span></div><div className="motion-card"><WandSparkles size={17}/><div><strong>Bring still images to life</strong><p>Keyframes, camera moves and transitions are coming in the next milestone.</p></div></div><button className="delete-scene" onClick={()=>{if(scenes.length>1){const next=scenes.filter(s=>s.id!==active);setScenes(next);setActive(next[0].id)}}}>Remove scene</button></div>}
+        {tab==='Media' && <div className="inspector-content"><div className="section-label">MEDIA LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Upload size={22}/><strong>Import media</strong><span>Images, audio and video</span></button><div className="asset-list">{assets.map((a,i)=><div className="asset" key={i}>{a.type.startsWith('image/')?<img src={a.url} alt=""/>:<Film size={18}/>}<span>{a.name}</span></div>)}</div></div>}
+        {tab==='Audio' && <div className="inspector-content"><div className="section-label">AUDIO LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>Import audio</strong><span>Voiceover, music and SFX</span></button><p className="helper-text">Audio tracks can be arranged on the timeline. Waveform editing and syncing are planned next.</p></div>}
+        <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
+        <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>AI creative partner</span></div><span className="soon">SOON</span></div><p>Describe a change and let your assistant help shape the story.</p><div className="assistant-input"><span>Ask anything about your story…</span><WandSparkles size={16}/></div></div>
+      </aside>
+    </main>
+    <footer className="statusbar"><span><span className="status-dot"/> All changes saved locally</span><span>STORYSTUDIO <b>0.1.0</b></span></footer>
+  </div>
+}
+export default App
