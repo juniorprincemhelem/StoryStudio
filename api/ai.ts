@@ -62,7 +62,8 @@ export default async function handler(req: any, res: any) {
     try { parsed = JSON.parse(raw) } catch { return res.status(502).json({ error: 'Gemini returned an unreadable edit plan. Please try again.' }) }
     const validIds = new Set(scenes.map((scene: any) => scene.id))
     const actions = Array.isArray(parsed.actions) ? parsed.actions.slice(0, 100).flatMap((action: any) => {
-      const requestedId = action.sceneId ?? action.scene_id ?? action.id\n      const sceneId = Number(requestedId)
+      const requestedId = action.sceneId ?? action.scene_id ?? action.id
+      const sceneId = Number(requestedId)
       if (!validIds.has(sceneId)) return []
       if (action.type === 'set_scene_duration') {
         const duration = Number(action.duration)
