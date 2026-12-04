@@ -2,6 +2,10 @@ import { useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string }
+type EditAction =
+  | { type: 'set_scene_duration'; sceneId: number; duration: number }
+  | { type: 'rename_scene'; sceneId: number; title: string }
+  | { type: 'update_scene_note'; sceneId: number; note: string }
 const initialScenes: Scene[] = [
   { id: 1, title: 'The quiet beginning', duration: 5, color: '#33465d', note: 'Establish the setting' },
   { id: 2, title: 'Something in the shadows', duration: 7, color: '#5b3d48', note: 'Build suspense' },
@@ -18,14 +22,50 @@ function App() {
   const [zoom, setZoom] = useState(100)
   const [assistantInput, setAssistantInput] = useState('')
   const [assistantReply, setAssistantReply] = useState('')
-  const [assistantBusy, setAssistantBusy] = useState(false)
+  const [assistantBusy, setAssistantBusy] = useState(false)\n  const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
   const total = useMemo(() => scenes.reduce((n, s) => n + s.duration, 0), [scenes])
   const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
   function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
   function importFiles(files: FileList | null) { if (!files) return; const next = Array.from(files).map(file => ({name:file.name, url:URL.createObjectURL(file), type:file.type})); setAssets(a => [...a,...next]); }
-  async function askAssistant() { const message = assistantInput.trim(); if (!message || assistantBusy) return; setAssistantBusy(true); setAssistantReply(''); try { const response = await fetch('/api/ai', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ message, project, scenes:scenes.map(({title,duration,note})=>({title,duration,note})) }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'The assistant could not respond.'); setAssistantReply(data.reply || 'I could not generate a response.'); setAssistantInput(''); } catch (error) { setAssistantReply(error instanceof Error ? error.message : 'Something went wrong. Please try again.'); } finally { setAssistantBusy(false); } }
+  async function askAssistant() {
+    const message = assistantInput.trim()
+    if (!message || assistantBusy) return
+    setAssistantBusy(true)
+    setAssistantReply('')
+    setPendingChanges([])
+    try {
+      const response = await fetch('/api/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, project, scenes: scenes.map(({id,title,duration,note}) => ({id,title,duration,note})) }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'The assistant could not respond.')
+      setAssistantReply(data.reply || 'I could not generate a response.')
+      setPendingChanges(Array.isArray(data.actions) ? data.actions : [])
+      setAssistantInput('')
+    } catch (error) {
+      setAssistantReply(error instanceof Error ? error.message : 'Something went wrong. Please try again.')
+    } finally {
+      setAssistantBusy(false)
+    }
+  }
+  function applyAssistantChanges() {
+    if (!pendingChanges.length) return
+    setScenes(currentScenes => currentScenes.map(scene => {
+      const edits = pendingChanges.filter(action => action.sceneId === scene.id)
+      return edits.reduce((updated, action) => {
+        if (action.type === 'set_scene_duration') return { ...updated, duration: action.duration }
+        if (action.type === 'rename_scene') return { ...updated, title: action.title }
+        if (action.type === 'update_scene_note') return { ...updated, note: action.note }
+        return updated
+      }, scene)
+    }))
+    setPendingChanges([])
+    setAssistantReply(reply => reply + '\\n\\nChanges applied to your timeline.')
+  }
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><div className="brand-icon"><Film size={19}/></div><span>story<span className="brand-accent">studio</span></span><span className="beta">BETA</span></div>
@@ -68,7 +108,16 @@ function App() {
         {tab==='Media' && <div className="inspector-content"><div className="section-label">MEDIA LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Upload size={22}/><strong>Import media</strong><span>Images, audio and video</span></button><div className="asset-list">{assets.map((a,i)=><div className="asset" key={i}>{a.type.startsWith('image/')?<img src={a.url} alt=""/>:<Film size={18}/>}<span>{a.name}</span></div>)}</div></div>}
         {tab==='Audio' && <div className="inspector-content"><div className="section-label">AUDIO LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>Import audio</strong><span>Voiceover, music and SFX</span></button><p className="helper-text">Audio tracks can be arranged on the timeline. Waveform editing and syncing are planned next.</p></div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
-        <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>Gemini-powered creative partner</span></div><span className="soon">BETA</span></div><p>Ask for story feedback, scene ideas, visual direction or pacing suggestions.</p><form className="assistant-form" onSubmit={e=>{e.preventDefault();void askAssistant()}}><input className="assistant-prompt" value={assistantInput} onChange={e=>setAssistantInput(e.target.value)} placeholder="Ask anything about your story…" aria-label="Ask the Studio assistant"/><button className="assistant-send" type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy?'Thinking…':<WandSparkles size={16}/>}</button></form>{assistantReply && <div className="assistant-reply" aria-live="polite">{assistantReply}</div>}</div>
+        <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>Gemini-powered creative partner</span></div><span className="soon">BETA</span></div><p>Ask for story feedback, scene ideas, visual direction or pacing suggestions.</p><form className="assistant-form" onSubmit={e=>{e.preventDefault();void askAssistant()}}><input className="assistant-prompt" value={assistantInput} onChange={e=>setAssistantInput(e.target.value)} placeholder="Ask anything about your story…" aria-label="Ask the Studio assistant"/><button className="assistant-send" type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy?'Thinking…':<WandSparkles size={16}/>}</button></form>{assistantReply && <div className="assistant-reply" aria-live="polite">{assistantReply}</div>}
+          {pendingChanges.length > 0 && <div className="ai-change-review">
+            <div className="ai-change-heading"><strong>Proposed timeline edits</strong><span>{pendingChanges.length} changes</span></div>
+            <div className="ai-change-list">{pendingChanges.map((action,index) => {
+              const scene = scenes.find(item => item.id === action.sceneId)
+              const label = action.type === 'set_scene_duration' ? `Duration → ${action.duration}s` : action.type === 'rename_scene' ? `Title → ${action.title}` : `Direction → ${action.note}`
+              return <div className="ai-change-item" key={`${action.sceneId}-${action.type}-${index}`}><span>Scene {scenes.findIndex(item => item.id === action.sceneId) + 1}</span><strong>{scene?.title || 'Scene'}: {label}</strong></div>
+            })}</div>
+            <div className="ai-change-actions"><button type="button" onClick={()=>setPendingChanges([])}>Discard</button><button type="button" onClick={applyAssistantChanges}>Apply changes</button></div>
+          </div>}</div>
       </aside>
     </main>
     <footer className="statusbar"><span><span className="status-dot"/> All changes saved locally</span><span>STORYSTUDIO <b>0.1.0</b></span></footer>
