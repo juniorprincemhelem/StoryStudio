@@ -1,7 +1,179 @@
 # StoryStudio
 
-A free, browser-based storytelling video editor.
+**A free, browser-based, AI-assisted storytelling video editor.**
 
-## Development
+StoryStudio is being built for creators who already have a script, narration recording, and a large collection of generated still images (often 70–90 Flow AI images for a 5–7 minute video). The goal is to automate repetitive editing: understand the narration, inspect and match existing images, assemble a paced timeline, add motion and sound design, and let the creator direct revisions using natural language.
 
-The application source is being built incrementally.
+This README is the project handoff document. An AI coding assistant or new developer should read it before changing the code.
+
+## Product vision
+
+StoryStudio is **not a basic slideshow maker**. It should make still images feel alive and automate repetitive editing. The creator acts as director/reviewer, not as someone who must manually arrange dozens of images. AI proposes and performs edits, while important changes remain reviewable.
+
+### Intended workflow
+1. Create/open a project.
+2. Import narration audio, script, and existing image assets.
+3. Analyse the script into chronological visual beats.
+4. Visually inspect imported images and match them to narration beats.
+5. Assemble the timeline using all suitable images. Several images may belong to one beat; some beats may have no image.
+6. Suggest clip durations, camera movement, transitions, and pacing.
+7. Analyse narration timing and suggest scene-boundary improvements.
+8. Suggest contextual sound effects and music; allow the creator to import and place audio.
+9. Allow natural-language editing through the AI assistant.
+10. Preview and export the finished video.
+
+**Critical image-count rule:** never force the number of images to equal the number of narration beats. For example, 80 images and 50 beats is valid. A beat can use multiple images or no image. Preserve the creator's existing assets and intended story order.
+
+## Current implementation
+
+### Editor and project basics
+- React + TypeScript + Vite single-page editor.
+- Dark, glass-inspired interface with workspace, scene navigation, preview, timeline, and inspector.
+- Scene creation, selection, removal, title and direction editing, and duration adjustment.
+- Entrance transition choices: hard cut, fade, and dissolve-style preview.
+- Still-image camera movement presets: zoom in, zoom out, pan left, pan right, and cinematic drift/float.
+- Movement-strength control.
+- Audio playback acts as the master playback clock; selected scene follows cumulative scene durations.
+- Timeline/audio seeking updates the selected scene.
+- Responsive layout is intended for desktop and mobile.
+
+### Media library and persistence
+- Import images, audio, and video through the browser file picker.
+- Media assets are stored in browser IndexedDB (database story-studio-media; image and audio object stores).
+- Project state (scenes, active scene, project name, script, and generated scene plan) is saved in browser localStorage.
+- Persistence is browser-local, not cloud project sync. Use the same browser/device to access locally stored media.
+- Media can be assigned to the selected scene.
+
+### AI assistant and proposed edits
+- Gemini-powered assistant receives project name and current scene data.
+- Supported proposed edits: change scene duration, rename a scene, or update its direction/note.
+- Proposed edits are shown for review before application.
+- API validates scene IDs and edit types; suggestions alone should not silently change the timeline.
+- Temporary Gemini server errors have retry handling in the main assistant and script-analysis endpoints.
+
+### Script-to-scenes analysis
+- Creator can paste the narration script and import corresponding audio.
+- Gemini converts the script into chronological visual beats with titles, visual notes, script excerpts, and duration weights.
+- Server scales suggested weights to narration's total duration.
+- Result is a reviewable scene plan; creator can apply it or expand it into camera shots.
+- This is beat-level timing, **not word-level speech transcription or forced alignment**.
+
+### Shot expansion
+- Each visual beat can be expanded into two or three consecutive camera shots of the same moment.
+- AI suggests framing, camera movement, and whether to reuse the current visual or recommend a new image.
+- Expanded shot durations are allocated within the parent beat's original duration.
+- Expansion does not create new image files; it produces shot directions and timeline entries.
+
+### Existing Flow image matching
+- Gemini inspects imported still images and matches each image to a narration beat.
+- Images are converted to smaller JPEG thumbnails in the browser before upload.
+- Matching requests are sent in batches of up to 8 images, with the narration beat list supplied to each batch.
+- Each image is assigned one best-matching beat; multiple images may be assigned to the same beat and beats may remain unmatched.
+- Results are reviewable. Creator can change each image's beat assignment before building the timeline.
+- Timeline assembly creates one clip per matched image, shares each beat's duration across its assigned images, and retains unmatched narration beats as no-image scenes.
+- Assembly includes basic pacing weights and camera movement suggestions.
+- **Known limitation:** batches are matched independently. There is not yet a strict global chronological-order optimiser across all batches. Review assignments before assembly, especially for large image sets.
+
+### Narration pause detection
+- Browser Web Audio analysis measures signal energy in short windows.
+- Quiet stretches of at least about 0.36 seconds are shown as clickable review markers.
+- Selecting a marker seeks narration playback to that point.
+- Detector is heuristic: not speech recognition, may miss quiet speech, and may flag intentional pauses.
+- Markers are not automatically cut from narration.
+
+### First-stage 2D character rig workspace
+- A Rig inspector tab has been added.
+- Creator can select an imported character image.
+- A visual skeleton guide overlays the selected artwork.
+- Current guide controls: head turn, left arm, right arm, left leg, right leg, plus reset pose.
+- Guide displays joint/limb angle changes for rough pose planning.
+- **Important limitation:** this is a visual rigging guide only. It does not yet separate artwork into body-part layers, deform a mesh, skin vertices to bones, or animate a real character puppet. Do not describe it as a complete skeletal animation engine.
+
+## Rigging roadmap
+
+Rigging is a major planned capability, not just another camera preset.
+1. **Artwork preparation and cutout:** support independently editable parts (head, torso, upper/lower arms, hands, upper/lower legs, feet, facial features, optional extras such as tails).
+2. **Layer hierarchy:** create, rename, reorder, hide, and lock character-part layers; allow manual cutout/import of separate transparent PNG layers.
+3. **Skeleton editor:** create bones and joints, set parent-child relationships, and position pivot points.
+4. **Skinning/deformation:** bind image layers or mesh vertices to bones so elbows, knees, shoulders, and other joints bend without obvious gaps.
+5. **Pose and keyframe timeline:** animate bone transforms over time with interpolation and easing.
+6. **Reusable actions:** walking, running, crawling, turning, looking, blinking, talking, reacting, falling, and custom poses.
+7. **AI-assisted rigging and animation:** let AI propose part separation, rig structure, and actions from scene direction, with user review and manual controls.
+
+Build this incrementally. First make a simple, reliable puppet work for one test character. Rotating a skeleton overlay does not animate the underlying character image.
+
+## Known limitations / not yet implemented
+- No finished MP4/video export pipeline yet.
+- No complete cloud project storage or cross-device media sync.
+- No true word-level transcription or audio-to-script forced alignment.
+- Script scene timings are weighted estimates scaled to audio duration.
+- Pause detection is signal-energy heuristic only.
+- Camera movement is currently a basic preview treatment, not a complete render/export animation pipeline.
+- No full keyframe animation engine yet.
+- No actual character cutout, bone skinning, or mesh deformation yet; current Rig tab is a guide prototype.
+- No automatic contextual SFX/music placement system yet.
+- Image matching does not yet globally optimise chronological ordering across separate batches.
+- Gemini image interpretation and scene plans can be wrong; keep review and correction tools.
+
+## Technical architecture
+- **Frontend:** React 18, TypeScript, Vite.
+- **UI icons:** lucide-react.
+- **Backend:** Vercel serverless API routes under api/.
+- **AI provider:** Google Gemini API, called server-side.
+- **Default model:** gemini-3.5-flash-lite (overridable using GEMINI_MODEL).
+- **Secrets:** GEMINI_API_KEY is read from server environment variables. Never put API keys in frontend code, README, commits, chat messages, or client-visible config.
+- **Local media:** IndexedDB.
+- **Local project metadata:** localStorage.
+
+### Main project files
+| File | Responsibility |
+|---|---|
+| src/App.tsx | Main editor, project state, media handling, script workflow, image matching, playback, inspector and Rig tab |
+| src/styles.css | Editor and workspace styling |
+| src/main.tsx | React application entry point |
+| api/ai.ts | Gemini natural-language assistant and validated scene-edit proposals |
+| api/sync.ts | Script-to-visual-beats analysis and duration allocation |
+| api/expand.ts | Expands visual beats into camera-shot suggestions |
+| api/match-assets.ts | Gemini visual matching of imported image thumbnails to narration beats |
+
+## Development setup
+Requirements: a recent Node.js version and npm.
+```bash
+npm install
+npm run dev
+```
+Production build check:
+```bash
+npm run build
+```
+Vercel environment variables:
+- GEMINI_API_KEY — required for Gemini-powered features.
+- GEMINI_MODEL — optional; defaults to gemini-3.5-flash-lite.
+
+Do not commit real environment-variable values.
+
+## AI coding assistant handoff instructions
+If you are another AI assistant continuing this repository:
+1. Read this README completely before making changes.
+2. Inspect current source files and Git history; this document may lag behind the latest code.
+3. Treat the product vision and image-count rule above as core requirements.
+4. Preserve existing user projects and local media. Avoid destructive state migrations.
+5. Keep AI edits reviewable; never silently apply speculative timeline changes.
+6. Prefer free/browser-native capabilities where practical. The project is intended to remain low-cost.
+7. Keep the interface polished, dark/glass-inspired, animated where useful, and usable on Android/mobile screens.
+8. Do not claim a feature is complete unless it works end-to-end. Update this README whenever functionality or limitations change.
+9. After code changes, run npm run build where possible, inspect Vercel deployment status, and report whether it is actually READY.
+10. Never request or expose the user's API keys. Use existing Vercel environment configuration.
+
+### Recommended next development priorities
+1. Verify the new Rig tab builds and works on mobile.
+2. Turn the rig guide into a real character-part/layer editor.
+3. Implement a minimal bone hierarchy and pivot editing for a single test puppet.
+4. Add a real keyframe model and preview playback for bone transforms.
+5. Improve image matching with global sequence/order awareness across batches.
+6. Build a reviewable scene-boundary suggestion workflow using narration pause markers.
+7. Build contextual SFX suggestions and manual audio placement.
+8. Develop a reliable video rendering/export pipeline.
+
+## Repository
+https://github.com/juniorprincemhelem/StoryStudio
