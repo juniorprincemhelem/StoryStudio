@@ -103,3 +103,10 @@
 @keyframes storyPanLeft{from{transform:scale(1.08) translateX(2%)}to{transform:scale(1.08) translateX(-2%)}}
 @keyframes storyPanRight{from{transform:scale(1.08) translateX(-2%)}to{transform:scale(1.08) translateX(2%)}}
 @keyframes storyFloat{from{transform:scale(1.06) translate(-1%,-.5%)}to{transform:scale(1.1) translate(1%,.5%)}}
+
+
+/* Narration master-clock scrubber */
+.audio-scrubber{width:min(190px,24vw);height:4px;accent-color:#a78bfa;cursor:pointer;vertical-align:middle;margin-left:10px;touch-action:pan-y}
+.audio-scrubber::-webkit-slider-runnable-track{height:4px;border-radius:10px;background:#ffffff25}
+.audio-scrubber::-webkit-slider-thumb{margin-top:-5px}
+@media(max-width:650px){.audio-scrubber{width:100%;max-width:none;flex-basis:100%;margin:7px 0 0}.playback-controls{flex-wrap:wrap}.timecode{font-size:10px}}
