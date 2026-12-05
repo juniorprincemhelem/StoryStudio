@@ -339,27 +339,37 @@ function App() {
     if(!syncPlan.length || !imageAssets.length || matchBusy) return
     setMatchBusy(true)
     setAssistantReply('')
-    setAssetMatches([])
     try {
       const prepared:{id:string;name:string;mimeType:string;data:string}[]=[]
       for(let index=0;index<imageAssets.length;index+=8){
         const batch=await Promise.all(imageAssets.slice(index,index+8).map(makeAssetThumbnail))
         prepared.push(...batch)
       }
-      const matches:AssetMatch[]=[]
-      for(let index=0;index<prepared.length;index+=8){
-        const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:prepared.slice(index,index+8),beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt}))})})
+      const imageIds=new Set(prepared.map(asset=>asset.id))
+      let completed=assetMatches.filter(item=>imageIds.has(item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
+      setAssetMatches(completed)
+      const completedIds=new Set(completed.map(item=>item.assetId))
+      const remaining=prepared.filter(asset=>!completedIds.has(asset.id))
+      for(let index=0;index<remaining.length;index+=8){
+        const batch=remaining.slice(index,index+8)
+        const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:batch,beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt}))})})
         const data=await response.json()
         if(!response.ok) throw new Error(data.error || 'Could not match these images.')
         if(!Array.isArray(data.matches)) throw new Error('The image matcher returned an invalid result.')
-        matches.push(...data.matches)
+        const batchMatches:AssetMatch[]=data.matches.filter((item:AssetMatch)=>batch.some(asset=>asset.id===item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
+        if(batchMatches.length!==batch.length) throw new Error('Gemini did not match every image in this batch. Completed batches have been saved; retry to continue.')
+        completed=[...completed.filter(item=>!batchMatches.some(match=>match.assetId===item.assetId)),...batchMatches]
+        setAssetMatches(completed)
+        setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. Completed batches are saved; remaining batches can be retried.`)
       }
-      const valid=matches.filter(item=>prepared.some(asset=>asset.id===item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
-      if(valid.length!==imageAssets.length) throw new Error('Some images were not matched. Try again with fewer images or check the imported files.')
+      const valid=prepared.map(asset=>completed.find(item=>item.assetId===asset.id)).filter((item):item is AssetMatch=>Boolean(item))
+      if(valid.length!==imageAssets.length) throw new Error('Some images remain unmatched. Completed matches are saved; retry to continue.')
       setAssetMatches(valid)
       setSyncSummary(`Matched all ${valid.length} Flow images to your narration. Review the image-to-story assignments, then build the timeline using every image.`)
     } catch(error) {
-      setAssistantReply(error instanceof Error?error.message:'Image matching failed.')
+      const message=error instanceof Error?error.message:'Image matching failed.'
+      const count=assetMatches.length
+      setAssistantReply(count ? `${message} ${count} earlier matches are still available; press retry to continue.` : message)
     } finally { setMatchBusy(false) }
   }
   function getPacing(count:number,index:number,title:string,note:string) {
