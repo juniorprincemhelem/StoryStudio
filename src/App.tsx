@@ -317,7 +317,7 @@ function App() {
     setAssistantReply('')
     setAssetMatches([])
     try {
-      const prepared=[]
+      const prepared:{id:string;name:string;mimeType:string;data:string}[]=[]
       for(let index=0;index<imageAssets.length;index+=8){
         const batch=await Promise.all(imageAssets.slice(index,index+8).map(makeAssetThumbnail))
         prepared.push(...batch)
