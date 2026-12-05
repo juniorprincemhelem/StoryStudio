@@ -136,43 +136,45 @@ function App() {
   },[])
   useEffect(()=>{
     let cancelled=false
-    async function restoreImages(){
+    async function restoreMedia(){
+      let db: IDBDatabase | undefined
       try {
-        const db=await openMediaDatabase()
+        db=await openMediaDatabase()
         const saved:{id:string;blob:Blob;name:string;type:string}[]=await new Promise((resolve,reject)=>{
-          const request=db.transaction('images','readonly').objectStore('images').getAll()
+          const request=db!.transaction('images','readonly').objectStore('images').getAll()
           request.onsuccess=()=>resolve(request.result || [])
           request.onerror=()=>reject(request.error)
         })
-        db.close()
         if(cancelled)return
-        setAssets(saved.map(item=>({id:item.id,name:item.name,url:URL.createObjectURL(item.blob),type:item.type})))
-      } catch(error) { console.error('Could not restore image library:',error) }
+        setAssets(saved.filter(item=>item.blob instanceof Blob).map(item=>({id:item.id,name:item.name,url:URL.createObjectURL(item.blob),type:item.type || item.blob.type})))
+      } catch(error) { console.error('Could not restore media library:',error) }
+      finally { db?.close() }
     }
-    void restoreImages()
+    void restoreMedia()
     return ()=>{cancelled=true}
   },[])
   async function importFiles(files: FileList | null) {
     if(!files)return
     const selected=Array.from(files)
-    const images=selected.filter(file=>file.type.startsWith('image/'))
-    if(images.length){
+    const media=selected.filter(file=>file.type.startsWith('image/') || file.type.startsWith('video/'))
+    if(media.length){
+      let db: IDBDatabase | undefined
       try {
-        const db=await openMediaDatabase()
-        const savedAssets=await Promise.all(images.map(async(file,index)=>{
-          const id='image-'+Date.now()+'-'+index+'-'+Math.random().toString(36).slice(2,8)
+        db=await openMediaDatabase()
+        const savedAssets=await Promise.all(media.map(async(file,index)=>{
+          const id='media-'+Date.now()+'-'+index+'-'+Math.random().toString(36).slice(2,8)
           await new Promise<void>((resolve,reject)=>{
-            const tx=db.transaction('images','readwrite')
+            const tx=db!.transaction('images','readwrite')
             tx.objectStore('images').put({id,blob:file,name:file.name,type:file.type},id)
             tx.oncomplete=()=>resolve()
-            tx.onerror=()=>reject(tx.error || new Error('Image could not be saved.'))
-            tx.onabort=()=>reject(tx.error || new Error('Image save was interrupted.'))
+            tx.onerror=()=>reject(tx.error || new Error('Media could not be saved.'))
+            tx.onabort=()=>reject(tx.error || new Error('Media save was interrupted.'))
           })
           return {id,name:file.name,url:URL.createObjectURL(file),type:file.type}
         }))
-        db.close()
         setAssets(a=>[...a,...savedAssets])
-      } catch(error) { setAssistantReply(error instanceof Error?error.message:'Could not save imported images.') }
+      } catch(error) { setAssistantReply(error instanceof Error?error.message:'Could not save imported media.') }
+      finally { db?.close() }
     }
     const audio=selected.find(file=>file.type.startsWith('audio/'))
     if(audio)void analyseAudio(audio).catch(error=>{setAudioStatus(error instanceof Error?error.message:'Could not save narration');setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.')})
