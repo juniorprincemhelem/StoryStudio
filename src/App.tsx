@@ -398,7 +398,7 @@ function App() {
           {syncPlan.length > 0 && <div className="sync-results">
             <div className="sync-result-head"><strong>{syncPlan.length} visual beats</strong><span>{time(syncPlan.reduce((sum,scene)=>sum+scene.duration,0))} total</span></div>
             <p>{syncSummary}</p>
-            <div className="sync-scene-list">{syncPlan.map((beat,index)=><div className="sync-scene" key={index}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span>{beat.note}</span>{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></div>)}</div>
+            <div className="sync-scene-list">{syncPlan.map((beat,index)=>{const start=syncPlan.slice(0,index).reduce((sum,item)=>sum+item.duration,0);const end=start+beat.duration;return <button className="sync-scene" key={index} type="button" onClick={()=>{if(audioRef.current){audioRef.current.currentTime=start;syncToAudioTime(start)}}} title={`Preview narration from ${time(start)}`}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span className="sync-scene-time">{time(start)} – {time(end)}</span><span>{beat.note}</span>{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></button>})}</div>
             <button className="sync-apply" onClick={applySyncPlan}>Apply scene plan to timeline</button>
             <button className="sync-discard" onClick={()=>setSyncPlan([])}>Discard plan</button>
           </div>}
