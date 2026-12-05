@@ -67,8 +67,9 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 ### Existing Flow image matching
 - Gemini inspects imported still images and matches each image to a narration beat.
 - Images are converted to smaller JPEG thumbnails in the browser before upload.
-- Matching requests are sent in batches of up to 8 images, with the narration beat list supplied to each batch. Each batch retries transient network, rate-limit, and server failures up to three attempts.
-- Completed batches are saved into the review list immediately. If a later batch fails, those matches remain available; pressing the match button again skips already matched images and continues with the remaining ones.
+- Matching requests are sent in batches of up to 8 images, with the narration beat list supplied to each batch. Each batch retries Gemini temporary HTTP errors (500, 502, 503, 504) up to three times, using 700 ms, 1400 ms, and 2800 ms delays.
+- Completed batches are saved into the review list immediately. Matching continues after a failed batch, reports the failed batch numbers, and offers a retry action that resubmits only failed batches; successful batches are not repeated.
+- Progress is displayed as the current batch number and total batches.
 - Each image is assigned one best-matching beat; multiple images may be assigned to the same beat and beats may remain unmatched.
 - Results are reviewable. Creator can change each image's beat assignment before building the timeline.
 - Timeline assembly creates one clip per matched image, shares each beat's duration across its assigned images, and retains unmatched narration beats as no-image scenes.
@@ -115,7 +116,7 @@ Build this incrementally. First make a simple, reliable puppet work for one test
 - No automatic contextual SFX/music placement system yet.
 - Image matching does not yet globally optimise chronological ordering across separate batches.
 - Gemini image interpretation and scene plans can be wrong; keep review and correction tools.
-- Image matching preserves successful batches after a later failure, but thumbnail preparation still runs for the full image set when the workflow is retried.
+- Image matching preserves successful batches after failures. Retrying failed batches still regenerates thumbnails for the image set in the browser, but only failed image batches are sent back to Gemini.
 
 ## Technical architecture
 - **Frontend:** React 18, TypeScript, Vite.
