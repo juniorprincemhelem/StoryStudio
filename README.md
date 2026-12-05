@@ -83,6 +83,14 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Detector is heuristic: not speech recognition, may miss quiet speech, and may flag intentional pauses.
 - Markers are not automatically cut from narration.
 
+### Character prompt builder (Part A)
+- The Character tab accepts a short character description and an optional style line.
+- A serverless api/character-prompt.ts route asks Gemini to recommend one of five allowed flat background colors and return a ready-to-paste character image prompt.
+- The prompt specifies one centered full-body character, neutral pose, generous edge clearance, no drawn eyes, a uniform flat background, dark reddish-brown outlines, hand-painted shading, opaque/thick thin details, no props/text, and 16:9 framing.
+- The server validates the hex format and allowlist, prompt length and inclusion of the selected color, reason, and up to 12 short avoid-color labels. Only validated fields are returned; API keys remain server-side and are redacted from errors.
+- The prompt can be copied. Generating it is a suggestion only: it does not create media or modify the project.
+- Gemini suggestions are not guaranteed to identify every character color correctly; inspect the recommended background before generating artwork.
+
 ### First-stage 2D character rig workspace
 - A Rig inspector tab has been added.
 - Creator can select an imported character image.
@@ -138,6 +146,7 @@ Build this incrementally. First make a simple, reliable puppet work for one test
 | api/sync.ts | Script-to-visual-beats analysis and duration allocation |
 | api/expand.ts | Expands visual beats into camera-shot suggestions |
 | api/match-assets.ts | Gemini visual matching of imported image thumbnails to narration beats |
+| api/character-prompt.ts | Validated Gemini character prompt and cutout-background suggestions |
 
 ## Development setup
 Requirements: a recent Node.js version and npm.
