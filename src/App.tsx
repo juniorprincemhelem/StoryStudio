@@ -4,6 +4,7 @@ import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2
 type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
 type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string; motion?: MotionPreset; motionAmount?: number; shotFraming?: string; shotMotion?: string; assetStrategy?: 'reuse' | 'new-image' }
 type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number; framing?: string; motion?: string; assetStrategy?: 'reuse' | 'new-image'; parentIndex?: number }
+type AssetMatch = { assetId: string; assetName: string; beatIndex: number; reason: string }
 type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
@@ -41,6 +42,8 @@ function App() {
   const [syncSummary, setSyncSummary] = useState(() => loadSavedProject()?.syncSummary ?? '')
   const [syncBusy, setSyncBusy] = useState(false)
   const [expandBusy, setExpandBusy] = useState(false)
+  const [matchBusy, setMatchBusy] = useState(false)
+  const [assetMatches, setAssetMatches] = useState<AssetMatch[]>([])
   const audioRef = useRef<HTMLAudioElement>(null)
   const visualTrackRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState('Scenes')
@@ -293,6 +296,84 @@ function App() {
     } catch (error) { setAssistantReply(error instanceof Error ? error.message : 'Shot expansion failed. Please try again.') }
     finally { setExpandBusy(false) }
   }
+  async function makeAssetThumbnail(asset:{id:string;name:string;url:string;type:string}) {
+    const response=await fetch(asset.url)
+    const blob=await response.blob()
+    const bitmap=await createImageBitmap(blob)
+    const canvas=document.createElement('canvas')
+    const scale=Math.min(1,640/Math.max(bitmap.width,bitmap.height))
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale))
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale))
+    const context=canvas.getContext('2d')
+    if(!context) throw new Error('Could not prepare image previews.')
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height)
+    bitmap.close()
+    return {id:asset.id,name:asset.name,mimeType:'image/jpeg',data:canvas.toDataURL('image/jpeg',0.72).split(',')[1]}
+  }
+  async function matchFlowImages() {
+    const imageAssets=assets.filter(asset=>asset.type.startsWith('image/'))
+    if(!syncPlan.length || !imageAssets.length || matchBusy) return
+    setMatchBusy(true)
+    setAssistantReply('')
+    setAssetMatches([])
+    try {
+      const prepared=[]
+      for(let index=0;index<imageAssets.length;index+=8){
+        const batch=await Promise.all(imageAssets.slice(index,index+8).map(makeAssetThumbnail))
+        prepared.push(...batch)
+      }
+      const matches:AssetMatch[]=[]
+      for(let index=0;index<prepared.length;index+=8){
+        const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:prepared.slice(index,index+8),beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt}))})})
+        const data=await response.json()
+        if(!response.ok) throw new Error(data.error || 'Could not match these images.')
+        if(!Array.isArray(data.matches)) throw new Error('The image matcher returned an invalid result.')
+        matches.push(...data.matches)
+      }
+      const valid=matches.filter(item=>prepared.some(asset=>asset.id===item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
+      if(valid.length!==imageAssets.length) throw new Error('Some images were not matched. Try again with fewer images or check the imported files.')
+      setAssetMatches(valid)
+      setSyncSummary(`Matched all ${valid.length} Flow images to your narration. Review the image-to-story assignments, then build the timeline using every image.`)
+    } catch(error) {
+      setAssistantReply(error instanceof Error?error.message:'Image matching failed.')
+    } finally { setMatchBusy(false) }
+  }
+  function applyAssetAssembly() {
+    if(!assetMatches.length || !syncPlan.length) return
+    const grouped=new Map<number,AssetMatch[]>()
+    assetMatches.forEach(match=>{const list=grouped.get(match.beatIndex)||[];list.push(match);grouped.set(match.beatIndex,list)})
+    const palette=['#33465d','#5b3d48','#4c554b','#66513a','#394c66','#5a4055','#435b52']
+    const next:Scene[]=[]
+    syncPlan.forEach((beat,beatIndex)=>{
+      const matched=grouped.get(beatIndex)||[]
+      if(!matched.length) return
+      matched.forEach((match,imageIndex)=>{
+        next.push({
+          id:next.length+1,
+          title:matched.length>1?`${beat.title} · ${imageIndex+1}`:beat.title,
+          duration:Math.round((beat.duration/matched.length)*100)/100,
+          color:palette[beatIndex%palette.length],
+          note:`${beat.note}\\nNarration: “${beat.scriptExcerpt}”\\nVisual: ${match.reason}`,
+          image:match.assetId,
+          motion: imageIndex%3===0?'zoom-in':imageIndex%3===1?'pan-left':'float',
+          motionAmount:10,
+          shotFraming:beat.framing,
+          shotMotion:beat.motion,
+          assetStrategy:'reuse',
+        })
+      })
+    })
+    if(!next.length){setAssistantReply('No matched images are ready to assemble.');return}
+    const durationTotal=next.reduce((sum,scene)=>sum+scene.duration,0)
+    next[next.length-1].duration=Math.max(0.1,Math.round((next[next.length-1].duration+audioTrack!.duration-durationTotal)*100)/100)
+    setScenes(next)
+    setActive(next[0].id)
+    setPendingChanges([])
+    setSyncPlan([])
+    setAssetMatches([])
+    setTab('Scenes')
+    setAssistantReply(`Timeline assembled with ${next.length} of your own Flow images. Every image is a separate editable clip; narration timing is preserved.`)
+  }
   function applySyncPlan() {
     if (!syncPlan.length) return
     const palette = ['#33465d','#5b3d48','#4c554b','#66513a','#394c66','#5a4055','#435b52']
@@ -418,7 +499,8 @@ function App() {
             <p>{syncSummary}</p>
             <div className="sync-scene-list">{syncPlan.map((beat,index)=>{const start=syncPlan.slice(0,index).reduce((sum,item)=>sum+item.duration,0);const end=start+beat.duration;return <button className="sync-scene" key={index} type="button" onClick={()=>{if(audioRef.current){audioRef.current.currentTime=start;syncToAudioTime(start)}}} title={`Preview narration from ${time(start)}`}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span className="sync-scene-time">{time(start)} – {time(end)}</span><span>{beat.note}</span>{beat.framing && <small className="shot-meta">FRAME · {beat.framing}{beat.motion ? ` · MOVE · ${beat.motion}` : ""}</small>}{beat.assetStrategy && <small className="shot-meta">{beat.assetStrategy === "reuse" ? "↻ Reuse current visual with a new crop/move" : "＋ New image recommended"}</small>}{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></button>})}</div>
             <button className="sync-expand" onClick={()=>void expandShots()} disabled={expandBusy || syncPlan.length===0}><WandSparkles size={14}/>{expandBusy ? "Expanding shots…" : "Expand into camera shots"}</button>
-            <button className="sync-apply" onClick={applySyncPlan}>Apply scene plan to timeline</button>
+            <div className="asset-match-panel"><div><strong>Use your Flow AI images</strong><span>{assets.filter(asset=>asset.type.startsWith("image/")).length} images available · {syncPlan.length} narration beats</span></div><button className="asset-match-button" onClick={()=>void matchFlowImages()} disabled={matchBusy || !assets.some(asset=>asset.type.startsWith("image/"))}>{matchBusy ? "Matching images…" : "AI match my images to narration"}</button>{assetMatches.length>0 && <><p className="asset-match-success">{assetMatches.length} images matched. Your timeline will use all of them, even if the image count differs from the beat count.</p><div className="asset-match-list">{assetMatches.map(match=><div key={match.assetId}><span>{match.assetName}</span><b>{syncPlan[match.beatIndex]?.title || "Story beat"}</b></div>)}</div><button className="sync-apply" onClick={applyAssetAssembly}>Build timeline with all {assetMatches.length} images</button></>}</div>
+            <button className="sync-apply" onClick={applySyncPlan}>Apply scene plan without image matching</button>
             <button className="sync-discard" onClick={()=>setSyncPlan([])}>Discard plan</button>
           </div>}
         </div>}
