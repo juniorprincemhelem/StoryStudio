@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
+import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string }
 type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number }
@@ -185,6 +185,43 @@ function App() {
     setScenes(existing=>existing.map(scene=>scene.id===active?{...scene,image:id}:scene))
     setAssistantReply('Image assigned to the selected scene.')
   }
+  async function deleteMedia(id:string) {
+    const item=assets.find(asset=>asset.id===id)
+    if(!item || !window.confirm(`Delete "${item.name}" from the media library?`))return
+    try {
+      const db=await openMediaDatabase()
+      await new Promise<void>((resolve,reject)=>{
+        const tx=db.transaction('images','readwrite')
+        tx.objectStore('images').delete(id)
+        tx.oncomplete=()=>resolve()
+        tx.onerror=()=>reject(tx.error || new Error('Could not delete media.'))
+        tx.onabort=()=>reject(tx.error || new Error('Media deletion was interrupted.'))
+      })
+      db.close()
+      URL.revokeObjectURL(item.url)
+      setAssets(existing=>existing.filter(asset=>asset.id!==id))
+      setScenes(existing=>existing.map(scene=>scene.image===id?{...scene,image:undefined}:scene))
+      setAssistantReply('Media deleted from the library.')
+    } catch(error) { setAssistantReply(error instanceof Error?error.message:'Could not delete media.') }
+  }
+  async function deleteAllMedia() {
+    if(!assets.length || !window.confirm(`Delete all ${assets.length} media files? This cannot be undone.`))return
+    try {
+      const db=await openMediaDatabase()
+      await new Promise<void>((resolve,reject)=>{
+        const tx=db.transaction('images','readwrite')
+        tx.objectStore('images').clear()
+        tx.oncomplete=()=>resolve()
+        tx.onerror=()=>reject(tx.error || new Error('Could not clear media library.'))
+        tx.onabort=()=>reject(tx.error || new Error('Media deletion was interrupted.'))
+      })
+      db.close()
+      assets.forEach(item=>URL.revokeObjectURL(item.url))
+      setAssets([])
+      setScenes(existing=>existing.map(scene=>({...scene,image:undefined})))
+      setAssistantReply('All media deleted from the library.')
+    } catch(error) { setAssistantReply(error instanceof Error?error.message:'Could not clear media library.') }
+  }
   async function analyseScript() {
     if (!audioTrack) { setAssistantReply('Import your narration before analysing the script.'); return }
     if (!scriptText.trim()) { setAssistantReply('Paste your narration script into the script box first.'); return }
@@ -317,7 +354,7 @@ function App() {
         <div className="inspector-title"><span>INSPECTOR</span><Settings2 size={16}/></div>
         <div className="inspector-tabs">{['Scenes','Media','Audio'].map(t=><button key={t} className={tab===t?'tab active-tab':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
         {tab==='Scenes' && current && <div className="inspector-content"><div className="section-label">SCENE DETAILS</div><div className="field"><label>Scene title</label><input value={current.title} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,title:e.target.value}:x))}/></div><div className="field"><label>Duration <span>{current.duration}s</span></label><input type="range" min="1" max="30" value={current.duration} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,duration:Number(e.target.value)}:x))}/></div><div className="field"><label>Scene direction</label><textarea value={current.note} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,note:e.target.value}:x))}/></div><div className="section-label motion-label">MOTION & ANIMATION <span className="soon">NEXT</span></div><div className="motion-card"><WandSparkles size={17}/><div><strong>Bring still images to life</strong><p>Keyframes, camera moves and transitions are coming in the next milestone.</p></div></div><button className="delete-scene" onClick={()=>{if(scenes.length>1){const next=scenes.filter(s=>s.id!==active);setScenes(next);setActive(next[0].id)}}}>Remove scene</button></div>}
-        {tab==='Media' && <div className="inspector-content media-library"><div className="media-library-head"><div className="section-label">MEDIA LIBRARY <span className="media-count">{assets.length} items</span></div><div className="media-view-toggle"><button className={mediaView==='grid'?'selected':''} onClick={()=>setMediaView('grid')} aria-label="Grid view" title="Grid view"><Images size={14}/></button><button className={mediaView==='list'?'selected':''} onClick={()=>setMediaView('list')} aria-label="List view" title="List view"><Layers3 size={14}/></button></div></div><label className="media-search"><Search size={14}/><input value={mediaSearch} onChange={e=>setMediaSearch(e.target.value)} placeholder="Find media…"/></label><button className="upload-zone compact-upload" onClick={()=>inputRef.current?.click()}><Upload size={18}/><strong>Import media</strong><span>Images, audio and video</span></button><div className={mediaView==='grid'?'asset-grid':'asset-list'}>{assets.filter(a=>a.name.toLowerCase().includes(mediaSearch.toLowerCase())).map(a=><button className={mediaView==='grid'?'asset-tile':'asset asset-button'} key={a.id} onClick={()=>assignImageToScene(a.id)} title={`Assign ${a.name} to selected scene`}>{a.type.startsWith('image/')?<img src={a.url} alt={a.name}/>:<div className="asset-video-icon"><Film size={20}/></div>}<span>{a.name}</span></button>)}</div>{assets.length===0 && <p className="media-empty">Your imported media will appear here.</p>}</div>}
+        {tab==='Media' && <div className="inspector-content media-library"><div className="media-library-head"><div className="section-label">MEDIA LIBRARY <span className="media-count">{assets.length} items</span></div><div className="media-head-actions">{assets.length>0 && <button className="clear-media-button" onClick={deleteAllMedia} title="Delete all media"><Trash2 size={13}/> Clear all</button>}<div className="media-view-toggle"><button className={mediaView==='grid'?'selected':''} onClick={()=>setMediaView('grid')} aria-label="Grid view" title="Grid view"><Images size={14}/></button><button className={mediaView==='list'?'selected':''} onClick={()=>setMediaView('list')} aria-label="List view" title="List view"><Layers3 size={14}/></button></div></div></div><label className="media-search"><Search size={14}/><input value={mediaSearch} onChange={e=>setMediaSearch(e.target.value)} placeholder="Find media…"/></label><button className="upload-zone compact-upload" onClick={()=>inputRef.current?.click()}><Upload size={18}/><strong>Import media</strong><span>Images, audio and video</span></button><div className={mediaView==='grid'?'asset-grid':'asset-list'}>{assets.filter(a=>a.name.toLowerCase().includes(mediaSearch.toLowerCase())).map(a=><div className={mediaView==='grid'?'asset-tile-wrap':'asset-row-wrap'} key={a.id}><button className={mediaView==='grid'?'asset-tile':'asset asset-button'} onClick={()=>assignImageToScene(a.id)} title={`Assign ${a.name} to selected scene`}>{a.type.startsWith('image/')?<img src={a.url} alt={a.name}/>:<div className="asset-video-icon"><Film size={20}/></div>}<span>{a.name}</span></button><button className="delete-media-button" onClick={()=>void deleteMedia(a.id)} aria-label={`Delete ${a.name}`} title="Delete this file"><Trash2 size={12}/></button></div>)}</div>{assets.length===0 && <p className="media-empty">Your imported media will appear here.</p>}</div>}
         {tab==='Audio' && <div className="inspector-content">
           <div className="section-label">AUDIO LIBRARY</div>
           <button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>{audioTrack ? 'Replace narration' : 'Import audio'}</strong><span>{audioTrack ? `${audioTrack.name} · ${time(audioTrack.duration)}` : audioStatus || 'Voiceover, music and SFX'}</span></button>
