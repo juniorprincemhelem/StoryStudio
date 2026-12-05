@@ -29,7 +29,7 @@ function App() {
   const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
   const [playing, setPlaying] = useState(false)
-  const [assets, setAssets] = useState<{name:string; url:string; type:string}[]>([])
+  const [assets, setAssets] = useState<{id:string; name:string; url:string; type:string}[]>([])
   const [audioTrack, setAudioTrack] = useState<{name:string; url:string; duration:number; peaks:number[]} | null>(null)
   const [audioStatus, setAudioStatus] = useState('')
   const [scriptText, setScriptText] = useState(() => loadSavedProject()?.scriptText ?? '')
@@ -46,6 +46,7 @@ function App() {
   const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
+  const currentImage = assets.find(asset => asset.id === current?.image)
   useEffect(()=>{
     try {
       const saved: SavedProject = { scenes, active, project, scriptText, syncPlan, syncSummary }
@@ -69,10 +70,11 @@ function App() {
   function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
   function openMediaDatabase(): Promise<IDBDatabase> {
     return new Promise((resolve,reject)=>{
-      const request=indexedDB.open('story-studio-media',2)
+      const request=indexedDB.open('story-studio-media',3)
       request.onupgradeneeded=()=>{
         const db=request.result
         if(!db.objectStoreNames.contains('audio')) db.createObjectStore('audio')
+        if(!db.objectStoreNames.contains('images')) db.createObjectStore('images')
       }
       request.onsuccess=()=>resolve(request.result)
       request.onerror=()=>reject(request.error || new Error('Could not open browser storage.'))
@@ -132,12 +134,52 @@ function App() {
     void restoreNarration()
     return ()=>{cancelled=true}
   },[])
-  function importFiles(files: FileList | null) {
+  useEffect(()=>{
+    let cancelled=false
+    async function restoreImages(){
+      try {
+        const db=await openMediaDatabase()
+        const saved:{id:string;blob:Blob;name:string;type:string}[]=await new Promise((resolve,reject)=>{
+          const request=db.transaction('images','readonly').objectStore('images').getAll()
+          request.onsuccess=()=>resolve(request.result || [])
+          request.onerror=()=>reject(request.error)
+        })
+        db.close()
+        if(cancelled)return
+        setAssets(saved.map(item=>({id:item.id,name:item.name,url:URL.createObjectURL(item.blob),type:item.type})))
+      } catch(error) { console.error('Could not restore image library:',error) }
+    }
+    void restoreImages()
+    return ()=>{cancelled=true}
+  },[])
+  async function importFiles(files: FileList | null) {
     if(!files)return
     const selected=Array.from(files)
-    setAssets(a=>[...a,...selected.filter(file=>!file.type.startsWith('audio/')).map(file=>({name:file.name,url:URL.createObjectURL(file),type:file.type}))])
+    const images=selected.filter(file=>file.type.startsWith('image/'))
+    if(images.length){
+      try {
+        const db=await openMediaDatabase()
+        const savedAssets=await Promise.all(images.map(async(file,index)=>{
+          const id='image-'+Date.now()+'-'+index+'-'+Math.random().toString(36).slice(2,8)
+          await new Promise<void>((resolve,reject)=>{
+            const tx=db.transaction('images','readwrite')
+            tx.objectStore('images').put({id,blob:file,name:file.name,type:file.type},id)
+            tx.oncomplete=()=>resolve()
+            tx.onerror=()=>reject(tx.error || new Error('Image could not be saved.'))
+            tx.onabort=()=>reject(tx.error || new Error('Image save was interrupted.'))
+          })
+          return {id,name:file.name,url:URL.createObjectURL(file),type:file.type}
+        }))
+        db.close()
+        setAssets(a=>[...a,...savedAssets])
+      } catch(error) { setAssistantReply(error instanceof Error?error.message:'Could not save imported images.') }
+    }
     const audio=selected.find(file=>file.type.startsWith('audio/'))
     if(audio)void analyseAudio(audio).catch(error=>{setAudioStatus(error instanceof Error?error.message:'Could not save narration');setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.')})
+  }
+  function assignImageToScene(id:string) {
+    setScenes(existing=>existing.map(scene=>scene.id===active?{...scene,image:id}:scene))
+    setAssistantReply('Image assigned to the selected scene.')
   }
   async function analyseScript() {
     if (!audioTrack) { setAssistantReply('Import your narration before analysing the script.'); return }
@@ -255,7 +297,7 @@ function App() {
         <div className="canvas-wrap">
           <div className="canvas-topline"><div><span className="live-dot"/> PREVIEW <span className="muted">· Scene {scenes.findIndex(s=>s.id===active)+1} of {scenes.length}</span></div><button className="icon-btn"><MonitorPlay size={16}/></button></div>
           <div className="preview-stage" style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`}}>
-            {current?.image ? <img src={current.image} alt={current.title}/> : <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import an image to bring this scene to life</span></div>}
+            {currentImage ? <img src={currentImage.url} alt={current?.title}/> : <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import an image to bring this scene to life</span></div>}
             <div className="preview-label">SCENE {String(scenes.findIndex(s=>s.id===active)+1).padStart(2,'0')}</div>
           </div>
           <div className="playback-controls"><div className="transport"><button className="transport-btn" onClick={()=>setActive(scenes[Math.max(0,scenes.findIndex(s=>s.id===active)-1)]?.id ?? active)}>‹</button><button className="play-btn" type="button" aria-label={playing ? 'Pause narration' : 'Play narration'} title={playing ? 'Pause' : 'Play'} onClick={async()=>{const audio=audioRef.current;if(playing){audio?.pause();setPlaying(false);return}if(audio){try{await audio.play();setPlaying(true)}catch{setPlaying(false);setAssistantReply('Could not play the narration. Try importing the audio again.')}}else{setPlaying(true)}}}>{playing ? <Pause size={16} fill="currentColor"/> : <Play size={16} fill="currentColor"/>}</button><button className="transport-btn" onClick={()=>setActive(scenes[Math.min(scenes.length-1,scenes.findIndex(s=>s.id===active)+1)]?.id ?? active)}>›</button></div><span className="timecode">{time(scenes.slice(0,scenes.findIndex(s=>s.id===active)).reduce((n,s)=>n+s.duration,0))} <span>/</span> {time(total)}</span><div className="playback-tools"><button className="icon-btn"><Volume2 size={16}/></button><button className="icon-btn"><Settings2 size={16}/></button></div></div>
@@ -271,7 +313,7 @@ function App() {
         <div className="inspector-title"><span>INSPECTOR</span><Settings2 size={16}/></div>
         <div className="inspector-tabs">{['Scenes','Media','Audio'].map(t=><button key={t} className={tab===t?'tab active-tab':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
         {tab==='Scenes' && current && <div className="inspector-content"><div className="section-label">SCENE DETAILS</div><div className="field"><label>Scene title</label><input value={current.title} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,title:e.target.value}:x))}/></div><div className="field"><label>Duration <span>{current.duration}s</span></label><input type="range" min="1" max="30" value={current.duration} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,duration:Number(e.target.value)}:x))}/></div><div className="field"><label>Scene direction</label><textarea value={current.note} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,note:e.target.value}:x))}/></div><div className="section-label motion-label">MOTION & ANIMATION <span className="soon">NEXT</span></div><div className="motion-card"><WandSparkles size={17}/><div><strong>Bring still images to life</strong><p>Keyframes, camera moves and transitions are coming in the next milestone.</p></div></div><button className="delete-scene" onClick={()=>{if(scenes.length>1){const next=scenes.filter(s=>s.id!==active);setScenes(next);setActive(next[0].id)}}}>Remove scene</button></div>}
-        {tab==='Media' && <div className="inspector-content"><div className="section-label">MEDIA LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Upload size={22}/><strong>Import media</strong><span>Images, audio and video</span></button><div className="asset-list">{assets.map((a,i)=><div className="asset" key={i}>{a.type.startsWith('image/')?<img src={a.url} alt=""/>:<Film size={18}/>}<span>{a.name}</span></div>)}</div></div>}
+        {tab==='Media' && <div className="inspector-content"><div className="section-label">MEDIA LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Upload size={22}/><strong>Import media</strong><span>Images, audio and video</span></button><div className="asset-list">{assets.map(a=><button className="asset asset-button" key={a.id} onClick={()=>assignImageToScene(a.id)} title="Assign to selected scene">{a.type.startsWith('image/')?<img src={a.url} alt=""/>:<Film size={18}/>}<span>{a.name}</span></button>)}</div></div>}
         {tab==='Audio' && <div className="inspector-content">
           <div className="section-label">AUDIO LIBRARY</div>
           <button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>{audioTrack ? 'Replace narration' : 'Import audio'}</strong><span>{audioTrack ? `${audioTrack.name} · ${time(audioTrack.duration)}` : audioStatus || 'Voiceover, music and SFX'}</span></button>
