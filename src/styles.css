@@ -137,3 +137,10 @@
 .asset-match-info>span{font-size:9px;color:#c5cbd6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .asset-match-info select{width:100%;min-width:0;padding:7px;border:1px solid #ffffff18;border-radius:6px;background:#171c27;color:#d9e8e2;font-size:9px}
 .asset-match-info small{font-size:8px;line-height:1.35;color:#81938d}
+
+
+/* Scene entrance transitions — applied when the playhead enters a clip */
+.preview-stage>img.transition-fade{animation:sceneFadeIn .55s ease-out both}
+.preview-stage>img.transition-dissolve{animation:sceneDissolveIn .7s ease-out both}
+@keyframes sceneFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes sceneDissolveIn{from{opacity:.15;filter:blur(3px)}to{opacity:1;filter:blur(0)}}
