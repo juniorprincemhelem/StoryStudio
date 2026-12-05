@@ -20,6 +20,7 @@ function App() {
   const [playing, setPlaying] = useState(false)
   const [assets, setAssets] = useState<{name:string; url:string; type:string}[]>([])
   const [audioTrack, setAudioTrack] = useState<{name:string; url:string; duration:number; peaks:number[]} | null>(null)
+  const [audioStatus, setAudioStatus] = useState('')
   const [scriptText, setScriptText] = useState('')
   const [syncPlan, setSyncPlan] = useState<SyncScene[]>([])
   const [syncSummary, setSyncSummary] = useState('')
@@ -47,8 +48,20 @@ function App() {
   }, [active])
   const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
   function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
-  async function analyseAudio(file: File) {
-    const url = URL.createObjectURL(file)
+  function openMediaDatabase(): Promise<IDBDatabase> {
+    return new Promise((resolve,reject)=>{
+      const request=indexedDB.open('story-studio-media',2)
+      request.onupgradeneeded=()=>{
+        const db=request.result
+        if(!db.objectStoreNames.contains('audio')) db.createObjectStore('audio')
+      }
+      request.onsuccess=()=>resolve(request.result)
+      request.onerror=()=>reject(request.error || new Error('Could not open browser storage.'))
+      request.onblocked=()=>reject(new Error('Browser storage is busy. Close other StoryStudio tabs and try again.'))
+    })
+  }
+  async function analyseAudio(file: File, persist=true) {
+    setAudioStatus(persist ? 'Saving narration…' : 'Restoring narration…')
     const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     if (!AudioContextClass) throw new Error('Audio analysis is not supported in this browser.')
     const context = new AudioContextClass()
@@ -61,23 +74,51 @@ function App() {
         for(let j=start;j<end;j+=4){sum+=samples[j]*samples[j];count++}
         return Math.max(0.08,Math.min(1,Math.sqrt(sum/Math.max(1,count))))
       })
-      setAudioTrack({name:file.name,url,duration:buffer.duration,peaks})
-      const db=await new Promise<IDBDatabase>((resolve,reject)=>{const req=indexedDB.open('story-studio-media',1);req.onupgradeneeded=()=>req.result.createObjectStore('audio');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})
-      await new Promise<void>((resolve,reject)=>{const tx=db.transaction('audio','readwrite');tx.objectStore('audio').put({blob:file,name:file.name},'voiceover');tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error)})
-      db.close()
+      if(persist) {
+        const db=await openMediaDatabase()
+        try {
+          await new Promise<void>((resolve,reject)=>{
+            const tx=db.transaction('audio','readwrite')
+            tx.objectStore('audio').put({blob:file,name:file.name,type:file.type},'voiceover')
+            tx.oncomplete=()=>resolve()
+            tx.onerror=()=>reject(tx.error || new Error('Narration could not be saved.'))
+            tx.onabort=()=>reject(tx.error || new Error('Narration save was interrupted.'))
+          })
+        } finally { db.close() }
+      }
+      setAudioTrack({name:file.name,url:URL.createObjectURL(file),duration:buffer.duration,peaks})
+      setAudioStatus(persist ? 'Narration saved in this browser' : 'Narration restored from this browser')
     } finally { await context.close() }
   }
   useEffect(()=>{
-    const req=indexedDB.open('story-studio-media',1)
-    req.onupgradeneeded=()=>req.result.createObjectStore('audio')
-    req.onsuccess=()=>{const db=req.result;const get=db.transaction('audio','readonly').objectStore('audio').get('voiceover');get.onsuccess=async()=>{if(!get.result?.blob){db.close();return}try{await analyseAudio(new File([get.result.blob],get.result.name||'Narration',{type:get.result.blob.type}))}catch{db.close()}};get.onerror=()=>db.close()}
+    let cancelled=false
+    async function restoreNarration(){
+      try {
+        const db=await openMediaDatabase()
+        let saved:{blob:Blob;name:string;type?:string}|undefined
+        try {
+          saved=await new Promise((resolve,reject)=>{
+            const request=db.transaction('audio','readonly').objectStore('audio').get('voiceover')
+            request.onsuccess=()=>resolve(request.result)
+            request.onerror=()=>reject(request.error)
+          })
+        } finally { db.close() }
+        if(cancelled) return
+        if(saved?.blob) await analyseAudio(new File([saved.blob],saved.name || 'Narration',{type:saved.type || saved.blob.type}),false)
+        else setAudioStatus('No saved narration found in this browser')
+      } catch(error) {
+        if(!cancelled) setAudioStatus(error instanceof Error ? error.message : 'Could not restore narration')
+      }
+    }
+    void restoreNarration()
+    return ()=>{cancelled=true}
   },[])
   function importFiles(files: FileList | null) {
     if(!files)return
     const selected=Array.from(files)
     setAssets(a=>[...a,...selected.filter(file=>!file.type.startsWith('audio/')).map(file=>({name:file.name,url:URL.createObjectURL(file),type:file.type}))])
     const audio=selected.find(file=>file.type.startsWith('audio/'))
-    if(audio)void analyseAudio(audio).catch(error=>setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.'))
+    if(audio)void analyseAudio(audio).catch(error=>{setAudioStatus(error instanceof Error?error.message:'Could not save narration');setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.')})
   }
   async function analyseScript() {
     if (!audioTrack) { setAssistantReply('Import your narration before analysing the script.'); return }
@@ -203,7 +244,7 @@ function App() {
         <div className="timeline-panel">
           <div className="timeline-header"><div className="timeline-title">TIMELINE <span>{time(total)} total</span></div><div className="timeline-tools"><button className="icon-btn" onClick={()=>setZoom(Math.max(60,zoom-10))}>−</button><span>{zoom}%</span><button className="icon-btn" onClick={()=>setZoom(Math.min(160,zoom+10))}>+</button></div></div>
           <div className="track-row"><div className="track-label"><Images size={14}/> Visuals</div><div className="track-content visual-track-content" ref={visualTrackRef}>{scenes.map((s,i)=><button key={s.id} data-scene-id={s.id} className={active===s.id?'timeline-clip active-clip':'timeline-clip'} style={{flex:`0 0 ${Math.max(82, s.duration * zoom * 0.35)}px`, background:s.image?'#27313c':s.color}} onClick={()=>setActive(s.id)}><span>{String(i+1).padStart(2,'0')}</span>{s.title}</button>)}</div></div>
-          <div className="track-row"><div className="track-label"><Music2 size={14}/> Voiceover</div><div className="track-content audio-track">{audioTrack ? <div className="audio-clip"><span>{audioTrack.name} · {time(audioTrack.duration)}</span><div className="waveform">{audioTrack.peaks.map((peak,i)=><i key={i} style={{height:`${Math.max(3,peak*29)}px`}}/>)}</div></div> : <button className="empty-track" onClick={()=>inputRef.current?.click()}>+ Add narration or music</button>}</div></div>
+          <div className="track-row"><div className="track-label"><Music2 size={14}/> Voiceover</div><div className="track-content audio-track">{audioTrack ? <div className="audio-clip"><span>{audioTrack.name} · {time(audioTrack.duration)} · {audioStatus}</span><div className="waveform">{audioTrack.peaks.map((peak,i)=><i key={i} style={{height:`${Math.max(3,peak*29)}px`}}/>)}</div></div> : <button className="empty-track" onClick={()=>inputRef.current?.click()}>+ Add narration or music</button>}</div></div>
           <div className="timeline-footer"><span><Clock3 size={13}/> 00:00</span><span>Drag scenes to arrange · Select a clip to edit</span><span>{scenes.length} scenes</span></div>
         </div>
       </section>
@@ -214,7 +255,7 @@ function App() {
         {tab==='Media' && <div className="inspector-content"><div className="section-label">MEDIA LIBRARY</div><button className="upload-zone" onClick={()=>inputRef.current?.click()}><Upload size={22}/><strong>Import media</strong><span>Images, audio and video</span></button><div className="asset-list">{assets.map((a,i)=><div className="asset" key={i}>{a.type.startsWith('image/')?<img src={a.url} alt=""/>:<Film size={18}/>}<span>{a.name}</span></div>)}</div></div>}
         {tab==='Audio' && <div className="inspector-content">
           <div className="section-label">AUDIO LIBRARY</div>
-          <button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>{audioTrack ? 'Replace narration' : 'Import audio'}</strong><span>{audioTrack ? `${audioTrack.name} · ${time(audioTrack.duration)}` : 'Voiceover, music and SFX'}</span></button>
+          <button className="upload-zone" onClick={()=>inputRef.current?.click()}><Music2 size={22}/><strong>{audioTrack ? 'Replace narration' : 'Import audio'}</strong><span>{audioTrack ? `${audioTrack.name} · ${time(audioTrack.duration)}` : audioStatus || 'Voiceover, music and SFX'}</span></button>
           <div className="section-label script-section-label">SCRIPT TO SCENES <span className="soon">AI BETA</span></div>
           <p className="helper-text">Paste the script that matches your voiceover. AI will turn it into a chronological shot list and fit the timings to your narration length.</p>
           <textarea className="script-input" value={scriptText} onChange={e=>setScriptText(e.target.value)} placeholder="Paste your full narration script here…" rows={8}/>
