@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
-type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string; motion?: MotionPreset; motionAmount?: number }
-type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number; framing?: string; motion?: string; assetStrategy?: 'reuse' | 'new-image' }
+type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string; motion?: MotionPreset; motionAmount?: number; shotFraming?: string; shotMotion?: string; assetStrategy?: 'reuse' | 'new-image' }
+type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number; framing?: string; motion?: string; assetStrategy?: 'reuse' | 'new-image'; parentIndex?: number }
 type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
@@ -302,7 +302,10 @@ function App() {
       duration: beat.duration,
       color: scenes[index]?.color || palette[index % palette.length],
       note: beat.note || beat.scriptExcerpt || '',
-      image: scenes[index]?.image,
+      image: scenes[beat.parentIndex ?? index]?.image,
+      shotFraming: beat.framing,
+      shotMotion: beat.motion,
+      assetStrategy: beat.assetStrategy,
     }))
     setScenes(next)
     setActive(next[0].id)
