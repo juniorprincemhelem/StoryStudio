@@ -45,6 +45,8 @@ function App() {
   const [expandBusy, setExpandBusy] = useState(false)
   const [matchBusy, setMatchBusy] = useState(false)
   const [assetMatches, setAssetMatches] = useState<AssetMatch[]>([])
+  const [matchProgress, setMatchProgress] = useState('')
+  const [failedMatchBatches, setFailedMatchBatches] = useState<string[][]>([])
   const audioRef = useRef<HTMLAudioElement>(null)
   const visualTrackRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState('Scenes')
@@ -339,7 +341,6 @@ function App() {
     if(!syncPlan.length || !imageAssets.length || matchBusy) return
     setMatchBusy(true)
     setAssistantReply('')
-    let completedMatches:AssetMatch[]=[]
     try {
       const prepared:{id:string;name:string;mimeType:string;data:string}[]=[]
       for(let index=0;index<imageAssets.length;index+=8){
@@ -347,33 +348,56 @@ function App() {
         prepared.push(...batch)
       }
       const imageIds=new Set(prepared.map(asset=>asset.id))
-      let completed=assetMatches.filter(item=>imageIds.has(item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
-      completedMatches=completed
+      const validExisting=assetMatches.filter(item=>imageIds.has(item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
+      let completed=[...validExisting]
       setAssetMatches(completed)
       const completedIds=new Set(completed.map(item=>item.assetId))
-      const remaining=prepared.filter(asset=>!completedIds.has(asset.id))
-      for(let index=0;index<remaining.length;index+=8){
-        const batch=remaining.slice(index,index+8)
-        const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:batch,beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt}))})})
-        const data=await response.json()
-        if(!response.ok) throw new Error(data.error || 'Could not match these images.')
-        if(!Array.isArray(data.matches)) throw new Error('The image matcher returned an invalid result.')
-        const batchMatches:AssetMatch[]=data.matches.filter((item:AssetMatch)=>batch.some(asset=>asset.id===item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
-        if(batchMatches.length!==batch.length) throw new Error('Gemini did not match every image in this batch. Completed batches have been saved; retry to continue.')
-        completed=[...completed.filter(item=>!batchMatches.some(match=>match.assetId===item.assetId)),...batchMatches]
-        completedMatches=completed
-        setAssetMatches(completed)
-        setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. Completed batches are saved; remaining batches can be retried.`)
+      const preparedById=new Map(prepared.map(asset=>[asset.id,asset]))
+      const pendingGroups=failedMatchBatches.length
+        ? failedMatchBatches.map(ids=>ids.filter(id=>preparedById.has(id)&&!completedIds.has(id))).filter(ids=>ids.length>0)
+        : Array.from({length:Math.ceil(prepared.filter(asset=>!completedIds.has(asset.id)).length/8)},(_,index)=>{
+            const remaining=prepared.filter(asset=>!completedIds.has(asset.id))
+            return remaining.slice(index*8,index*8+8).map(asset=>asset.id)
+          })
+      const batches=pendingGroups.map(ids=>ids.map(id=>preparedById.get(id)!).filter(Boolean))
+      const failed:string[][]=[]
+      for(let index=0;index<batches.length;index++){
+        const batch=batches[index]
+        const batchNumber=index+1
+        setMatchProgress(`Matching batch ${batchNumber} of ${batches.length}`)
+        try {
+          const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:batch,beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt}))})})
+          const data=await response.json().catch(()=>({}))
+          if(!response.ok) throw new Error(data.error || 'Could not match these images.')
+          if(!Array.isArray(data.matches)) throw new Error('The image matcher returned an invalid result.')
+          const batchMatches:AssetMatch[]=data.matches.filter((item:AssetMatch)=>batch.some(asset=>asset.id===item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
+          if(batchMatches.length!==batch.length) throw new Error('Gemini did not match every image in this batch. Please retry this batch.')
+          completed=[...completed.filter(item=>!batchMatches.some(match=>match.assetId===item.assetId)),...batchMatches]
+          setAssetMatches(completed)
+          setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. ${failed.length ? `${failed.length} batch(es) need retry.` : 'Completed batches are saved.'}`)
+        } catch(error) {
+          failed.push(batch.map(asset=>asset.id))
+          const message=error instanceof Error?error.message:'Image matching failed.'
+          setAssistantReply(`Batch ${batchNumber} of ${batches.length} failed: ${message}`)
+        }
       }
-      const valid=prepared.map(asset=>completed.find(item=>item.assetId===asset.id)).filter((item):item is AssetMatch=>Boolean(item))
-      if(valid.length!==imageAssets.length) throw new Error('Some images remain unmatched. Completed matches are saved; retry to continue.')
-      setAssetMatches(valid)
-      setSyncSummary(`Matched all ${valid.length} Flow images to your narration. Review the image-to-story assignments, then build the timeline using every image.`)
+      setFailedMatchBatches(failed)
+      if(failed.length){
+        setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. ${failed.length} batch(es) failed and can be retried without rematching completed batches.`)
+        setAssistantReply(`${failed.length} batch(es) failed: ${failed.map((ids,index)=>`batch containing ${ids.length} image(s)`).join(', ')}. Select “Retry failed batches” to retry only these images.`)
+      } else {
+        const valid=prepared.map(asset=>completed.find(item=>item.assetId===asset.id)).filter((item):item is AssetMatch=>Boolean(item))
+        setAssetMatches(valid)
+        setSyncSummary(`Matched all ${valid.length} Flow images to your narration. Review the image-to-story assignments, then build the timeline using every image.`)
+        setAssistantReply('')
+      }
     } catch(error) {
       const message=error instanceof Error?error.message:'Image matching failed.'
-      const count=completedMatches.length
-      setAssistantReply(count ? `${message} ${count} earlier matches are still available; press retry to continue.` : message)
-    } finally { setMatchBusy(false) }
+      setAssistantReply(message)
+    } finally {
+      setMatchProgress('')
+      setMatchBusy(false)
+    }
   }
   function getPacing(count:number,index:number,title:string,note:string) {
     const words=`${title} ${note}`.toLowerCase()
@@ -561,7 +585,7 @@ function App() {
             <p>{syncSummary}</p>
             <div className="sync-scene-list">{syncPlan.map((beat,index)=>{const start=syncPlan.slice(0,index).reduce((sum,item)=>sum+item.duration,0);const end=start+beat.duration;return <button className="sync-scene" key={index} type="button" onClick={()=>{if(audioRef.current){audioRef.current.currentTime=start;syncToAudioTime(start)}}} title={`Preview narration from ${time(start)}`}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span className="sync-scene-time">{time(start)} – {time(end)}</span><span>{beat.note}</span>{beat.framing && <small className="shot-meta">FRAME · {beat.framing}{beat.motion ? ` · MOVE · ${beat.motion}` : ""}</small>}{beat.assetStrategy && <small className="shot-meta">{beat.assetStrategy === "reuse" ? "↻ Reuse current visual with a new crop/move" : "＋ New image recommended"}</small>}{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></button>})}</div>
             <button className="sync-expand" onClick={()=>void expandShots()} disabled={expandBusy || syncPlan.length===0}><WandSparkles size={14}/>{expandBusy ? "Expanding shots…" : "Expand into camera shots"}</button>
-            <div className="asset-match-panel"><div><strong>Use your Flow AI images</strong><span>{assets.filter(asset=>asset.type.startsWith("image/")).length} images available · {syncPlan.length} narration beats</span></div><button className="asset-match-button" onClick={()=>void matchFlowImages()} disabled={matchBusy || !assets.some(asset=>asset.type.startsWith("image/"))}>{matchBusy ? "Matching images…" : "AI match my images to narration"}</button>{assetMatches.length>0 && <><p className="asset-match-success">{assetMatches.length} images matched. Your timeline will use all of them, even if the image count differs from the beat count.</p><div className="asset-match-list">{assetMatches.map(match=>{const asset=assets.find(item=>item.id===match.assetId);return <div className="asset-match-row" key={match.assetId}>{asset?.url && <img src={asset.url} alt={match.assetName}/>}<div className="asset-match-info"><span title={match.assetName}>{match.assetName}</span><select aria-label={`Narration beat for ${match.assetName}`} value={match.beatIndex} onChange={event=>setAssetMatches(current=>current.map(item=>item.assetId===match.assetId?{...item,beatIndex:Number(event.target.value)}:item))}>{syncPlan.map((beat,index)=><option key={index} value={index}>{String(index+1).padStart(2,"0")} · {beat.title}</option>)}</select><small>{match.reason} · {syncPlan[match.beatIndex] ? `${(syncPlan[match.beatIndex].duration*getPacing((assetMatches.filter(item=>item.beatIndex===match.beatIndex)).length,assetMatches.filter(item=>item.beatIndex===match.beatIndex).findIndex(item=>item.assetId===match.assetId),syncPlan[match.beatIndex].title,syncPlan[match.beatIndex].note).share*syncPlan[match.beatIndex].duration).toFixed(1)}s suggested` : ''}</small></div></div>})}</div><button className="sync-apply" onClick={applyAssetAssembly}>Build timeline with all {assetMatches.length} images</button></>}</div>
+            <div className="asset-match-panel"><div><strong>Use your Flow AI images</strong><span>{assets.filter(asset=>asset.type.startsWith("image/")).length} images available · {syncPlan.length} narration beats</span></div><button className="asset-match-button" onClick={()=>void matchFlowImages()} disabled={matchBusy || !assets.some(asset=>asset.type.startsWith("image/"))}>{matchBusy ? "Matching images…" : failedMatchBatches.length ? "Retry failed batches" : "AI match my images to narration"}</button>{matchProgress && <p className="sync-hint" aria-live="polite">{matchProgress}</p>}{assetMatches.length>0 && <><p className="asset-match-success">{assetMatches.length} images matched. Your timeline will use all of them, even if the image count differs from the beat count.</p><div className="asset-match-list">{assetMatches.map(match=>{const asset=assets.find(item=>item.id===match.assetId);return <div className="asset-match-row" key={match.assetId}>{asset?.url && <img src={asset.url} alt={match.assetName}/>}<div className="asset-match-info"><span title={match.assetName}>{match.assetName}</span><select aria-label={`Narration beat for ${match.assetName}`} value={match.beatIndex} onChange={event=>setAssetMatches(current=>current.map(item=>item.assetId===match.assetId?{...item,beatIndex:Number(event.target.value)}:item))}>{syncPlan.map((beat,index)=><option key={index} value={index}>{String(index+1).padStart(2,"0")} · {beat.title}</option>)}</select><small>{match.reason} · {syncPlan[match.beatIndex] ? `${(syncPlan[match.beatIndex].duration*getPacing((assetMatches.filter(item=>item.beatIndex===match.beatIndex)).length,assetMatches.filter(item=>item.beatIndex===match.beatIndex).findIndex(item=>item.assetId===match.assetId),syncPlan[match.beatIndex].title,syncPlan[match.beatIndex].note).share*syncPlan[match.beatIndex].duration).toFixed(1)}s suggested` : ''}</small></div></div>})}</div><button className="sync-apply" onClick={applyAssetAssembly}>Build timeline with all {assetMatches.length} images</button></>}</div>
             <button className="sync-apply" onClick={applySyncPlan}>Apply scene plan without image matching</button>
             <button className="sync-discard" onClick={()=>setSyncPlan([])}>Discard plan</button>
           </div>}
