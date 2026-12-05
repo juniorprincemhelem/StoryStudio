@@ -25,6 +25,7 @@ function App() {
   const [syncSummary, setSyncSummary] = useState('')
   const [syncBusy, setSyncBusy] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
+  const visualTrackRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState('Scenes')
   const [zoom, setZoom] = useState(100)
   const [assistantInput, setAssistantInput] = useState('')
@@ -34,6 +35,16 @@ function App() {
   const inputRef = useRef<HTMLInputElement>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
   const total = useMemo(() => Math.max(scenes.reduce((n, s) => n + s.duration, 0), audioTrack?.duration ?? 0), [scenes, audioTrack])
+  useEffect(()=>{
+    const track = visualTrackRef.current
+    const clip = track?.querySelector<HTMLElement>(`[data-scene-id="${active}"]`)
+    if (track && clip) {
+      const left = clip.offsetLeft - track.offsetLeft
+      if (left < track.scrollLeft || left + clip.offsetWidth > track.scrollLeft + track.clientWidth) {
+        track.scrollTo({ left: Math.max(0, left - track.clientWidth / 3), behavior: 'smooth' })
+      }
+    }
+  }, [active])
   const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
   function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
   async function analyseAudio(file: File) {
@@ -191,7 +202,7 @@ function App() {
         </div>
         <div className="timeline-panel">
           <div className="timeline-header"><div className="timeline-title">TIMELINE <span>{time(total)} total</span></div><div className="timeline-tools"><button className="icon-btn" onClick={()=>setZoom(Math.max(60,zoom-10))}>−</button><span>{zoom}%</span><button className="icon-btn" onClick={()=>setZoom(Math.min(160,zoom+10))}>+</button></div></div>
-          <div className="track-row"><div className="track-label"><Images size={14}/> Visuals</div><div className="track-content">{scenes.map((s,i)=><button key={s.id} className={active===s.id?'timeline-clip active-clip':'timeline-clip'} style={{flex:s.duration, background:s.image?'#27313c':s.color}} onClick={()=>setActive(s.id)}><span>{String(i+1).padStart(2,'0')}</span>{s.title}</button>)}</div></div>
+          <div className="track-row"><div className="track-label"><Images size={14}/> Visuals</div><div className="track-content visual-track-content" ref={visualTrackRef}>{scenes.map((s,i)=><button key={s.id} data-scene-id={s.id} className={active===s.id?'timeline-clip active-clip':'timeline-clip'} style={{flex:`0 0 ${Math.max(82, s.duration * zoom * 0.35)}px`, background:s.image?'#27313c':s.color}} onClick={()=>setActive(s.id)}><span>{String(i+1).padStart(2,'0')}</span>{s.title}</button>)}</div></div>
           <div className="track-row"><div className="track-label"><Music2 size={14}/> Voiceover</div><div className="track-content audio-track">{audioTrack ? <div className="audio-clip"><span>{audioTrack.name} · {time(audioTrack.duration)}</span><div className="waveform">{audioTrack.peaks.map((peak,i)=><i key={i} style={{height:`${Math.max(3,peak*29)}px`}}/>)}</div></div> : <button className="empty-track" onClick={()=>inputRef.current?.click()}>+ Add narration or music</button>}</div></div>
           <div className="timeline-footer"><span><Clock3 size={13}/> 00:00</span><span>Drag scenes to arrange · Select a clip to edit</span><span>{scenes.length} scenes</span></div>
         </div>
