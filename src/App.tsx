@@ -3,7 +3,7 @@ import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2
 
 type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
 type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string; motion?: MotionPreset; motionAmount?: number }
-type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number }
+type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number; framing?: string; motion?: string; assetStrategy?: 'reuse' | 'new-image' }
 type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
@@ -40,6 +40,7 @@ function App() {
   const [syncPlan, setSyncPlan] = useState<SyncScene[]>(() => loadSavedProject()?.syncPlan ?? [])
   const [syncSummary, setSyncSummary] = useState(() => loadSavedProject()?.syncSummary ?? '')
   const [syncBusy, setSyncBusy] = useState(false)
+  const [expandBusy, setExpandBusy] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   const visualTrackRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState('Scenes')
@@ -278,6 +279,20 @@ function App() {
       setSyncBusy(false)
     }
   }
+  async function expandShots() {
+    if (!syncPlan.length || expandBusy) return
+    setExpandBusy(true)
+    setAssistantReply('')
+    try {
+      const response = await fetch('/api/expand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenes: syncPlan }) })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Could not expand the shot list.')
+      if (!Array.isArray(data.scenes) || !data.scenes.length) throw new Error('The AI did not return expanded shots.')
+      setSyncPlan(data.scenes)
+      setSyncSummary((data.summary || 'Visual beats expanded into camera shots.') + ' Review framing and asset notes before applying.')
+    } catch (error) { setAssistantReply(error instanceof Error ? error.message : 'Shot expansion failed. Please try again.') }
+    finally { setExpandBusy(false) }
+  }
   function applySyncPlan() {
     if (!syncPlan.length) return
     const palette = ['#33465d','#5b3d48','#4c554b','#66513a','#394c66','#5a4055','#435b52']
@@ -398,7 +413,8 @@ function App() {
           {syncPlan.length > 0 && <div className="sync-results">
             <div className="sync-result-head"><strong>{syncPlan.length} visual beats</strong><span>{time(syncPlan.reduce((sum,scene)=>sum+scene.duration,0))} total</span></div>
             <p>{syncSummary}</p>
-            <div className="sync-scene-list">{syncPlan.map((beat,index)=>{const start=syncPlan.slice(0,index).reduce((sum,item)=>sum+item.duration,0);const end=start+beat.duration;return <button className="sync-scene" key={index} type="button" onClick={()=>{if(audioRef.current){audioRef.current.currentTime=start;syncToAudioTime(start)}}} title={`Preview narration from ${time(start)}`}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span className="sync-scene-time">{time(start)} – {time(end)}</span><span>{beat.note}</span>{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></button>})}</div>
+            <div className="sync-scene-list">{syncPlan.map((beat,index)=>{const start=syncPlan.slice(0,index).reduce((sum,item)=>sum+item.duration,0);const end=start+beat.duration;return <button className="sync-scene" key={index} type="button" onClick={()=>{if(audioRef.current){audioRef.current.currentTime=start;syncToAudioTime(start)}}} title={`Preview narration from ${time(start)}`}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span className="sync-scene-time">{time(start)} – {time(end)}</span><span>{beat.note}</span>{beat.framing && <small className="shot-meta">FRAME · {beat.framing}{beat.motion ? ` · MOVE · ${beat.motion}` : ""}</small>}{beat.assetStrategy && <small className="shot-meta">{beat.assetStrategy === "reuse" ? "↻ Reuse current visual with a new crop/move" : "＋ New image recommended"}</small>}{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></button>})}</div>
+            <button className="sync-expand" onClick={()=>void expandShots()} disabled={expandBusy || syncPlan.length===0}><WandSparkles size={14}/>{expandBusy ? "Expanding shots…" : "Expand into camera shots"}</button>
             <button className="sync-apply" onClick={applySyncPlan}>Apply scene plan to timeline</button>
             <button className="sync-discard" onClick={()=>setSyncPlan([])}>Discard plan</button>
           </div>}
