@@ -7,6 +7,17 @@ type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
   | { type: 'update_scene_note'; sceneId: number; note: string }
+type SavedProject = { scenes: Scene[]; active: number; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
+const PROJECT_STORAGE_KEY = 'story-studio-project-v1'
+function loadSavedProject(): SavedProject | null {
+  try {
+    const raw = localStorage.getItem(PROJECT_STORAGE_KEY)
+    if (!raw) return null
+    const saved = JSON.parse(raw) as SavedProject
+    if (!Array.isArray(saved.scenes) || !saved.scenes.length) return null
+    return saved
+  } catch { return null }
+}
 const initialScenes: Scene[] = [
   { id: 1, title: 'The quiet beginning', duration: 5, color: '#33465d', note: 'Establish the setting' },
   { id: 2, title: 'Something in the shadows', duration: 7, color: '#5b3d48', note: 'Build suspense' },
@@ -14,16 +25,16 @@ const initialScenes: Scene[] = [
   { id: 4, title: 'The turning point', duration: 8, color: '#66513a', note: 'Main story beat' },
 ]
 function App() {
-  const [scenes, setScenes] = useState(initialScenes)
-  const [active, setActive] = useState(1)
-  const [project, setProject] = useState('Untitled story')
+  const [scenes, setScenes] = useState<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
+  const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
+  const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
   const [playing, setPlaying] = useState(false)
   const [assets, setAssets] = useState<{name:string; url:string; type:string}[]>([])
   const [audioTrack, setAudioTrack] = useState<{name:string; url:string; duration:number; peaks:number[]} | null>(null)
   const [audioStatus, setAudioStatus] = useState('')
-  const [scriptText, setScriptText] = useState('')
-  const [syncPlan, setSyncPlan] = useState<SyncScene[]>([])
-  const [syncSummary, setSyncSummary] = useState('')
+  const [scriptText, setScriptText] = useState(() => loadSavedProject()?.scriptText ?? '')
+  const [syncPlan, setSyncPlan] = useState<SyncScene[]>(() => loadSavedProject()?.syncPlan ?? [])
+  const [syncSummary, setSyncSummary] = useState(() => loadSavedProject()?.syncSummary ?? '')
   const [syncBusy, setSyncBusy] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   const visualTrackRef = useRef<HTMLDivElement>(null)
@@ -35,6 +46,14 @@ function App() {
   const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
+  useEffect(()=>{
+    try {
+      const saved: SavedProject = { scenes, active, project, scriptText, syncPlan, syncSummary }
+      localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(saved))
+    } catch (error) {
+      console.error('Could not save StoryStudio project:', error)
+    }
+  }, [scenes, active, project, scriptText, syncPlan, syncSummary])
   const total = useMemo(() => Math.max(scenes.reduce((n, s) => n + s.duration, 0), audioTrack?.duration ?? 0), [scenes, audioTrack])
   useEffect(()=>{
     const track = visualTrackRef.current
