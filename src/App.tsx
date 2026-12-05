@@ -338,25 +338,51 @@ function App() {
       setAssistantReply(error instanceof Error?error.message:'Image matching failed.')
     } finally { setMatchBusy(false) }
   }
+  function getPacing(count:number,index:number,title:string,note:string) {
+    const words=`${title} ${note}`.toLowerCase()
+    const reveal=/reveal|discover|truth|secret|realiz|shock|turning point|climax|answer/.test(words)
+    const action=/fight|run|chase|crash|fall|attack|escape|rush|action/.test(words)
+    const opening=/begin|introduc|establish|setting|arriv|before|opening/.test(words)
+    const patterns:Record<number,number[]>={1:[1],2:[1.18,0.82],3:[1.12,0.78,1.10],4:[1.12,0.82,0.82,1.08]}
+    const weights=patterns[Math.min(count,4)] || Array.from({length:count},(_,i)=>i===0||i===count-1?1.12:0.88)
+    let weight=weights[index] ?? 1
+    if(reveal && index===count-1) weight*=1.18
+    if(action) weight*=index===0?0.92:1.08
+    if(opening && index===0) weight*=1.16
+    const total=weights.reduce((sum,value)=>sum+value,0)
+    return {weight,share:weight/total}
+  }
   function applyAssetAssembly() {
     if(!assetMatches.length || !syncPlan.length) return
     const grouped=new Map<number,AssetMatch[]>()
     assetMatches.forEach(match=>{const list=grouped.get(match.beatIndex)||[];list.push(match);grouped.set(match.beatIndex,list)})
     const palette=['#33465d','#5b3d48','#4c554b','#66513a','#394c66','#5a4055','#435b52']
+    const motionCycle:MotionPreset[]=['zoom-in','pan-left','float','zoom-out','pan-right']
     const next:Scene[]=[]
     syncPlan.forEach((beat,beatIndex)=>{
       const matched=grouped.get(beatIndex)||[]
-      if(!matched.length) return
-      matched.forEach((match,imageIndex)=>{
+      if(!matched.length) {
+        next.push({id:next.length+1,title:beat.title,duration:beat.duration,color:palette[beatIndex%palette.length],note:`${beat.note}\\nNarration: “${beat.scriptExcerpt}”\\nNo dedicated image matched — add one later if needed.`,shotFraming:beat.framing,shotMotion:beat.motion})
+        return
+      }
+      const clips=matched.map((match,imageIndex)=>{
+        const pacing=getPacing(matched.length,imageIndex,beat.title,beat.note)
+        const duration=Math.max(0.8,Math.round(beat.duration*pacing.share*100)/100)
+        const motionIndex=(beatIndex*2+imageIndex*3)%motionCycle.length
+        return {match,imageIndex,duration,motion:motionCycle[motionIndex],motionAmount:8+((beatIndex+imageIndex)%4)*3}
+      })
+      const allocated=clips.reduce((sum,clip)=>sum+clip.duration,0)
+      clips[clips.length-1].duration=Math.max(0.8,Math.round((clips[clips.length-1].duration+beat.duration-allocated)*100)/100)
+      clips.forEach(({match,imageIndex,duration,motion,motionAmount})=>{
         next.push({
           id:next.length+1,
           title:matched.length>1?`${beat.title} · ${imageIndex+1}`:beat.title,
-          duration:Math.round((beat.duration/matched.length)*100)/100,
+          duration,
           color:palette[beatIndex%palette.length],
           note:`${beat.note}\\nNarration: “${beat.scriptExcerpt}”\\nVisual: ${match.reason}`,
           image:match.assetId,
-          motion: imageIndex%3===0?'zoom-in':imageIndex%3===1?'pan-left':'float',
-          motionAmount:10,
+          motion,
+          motionAmount,
           shotFraming:beat.framing,
           shotMotion:beat.motion,
           assetStrategy:'reuse',
@@ -364,15 +390,13 @@ function App() {
       })
     })
     if(!next.length){setAssistantReply('No matched images are ready to assemble.');return}
-    const durationTotal=next.reduce((sum,scene)=>sum+scene.duration,0)
-    next[next.length-1].duration=Math.max(0.1,Math.round((next[next.length-1].duration+audioTrack!.duration-durationTotal)*100)/100)
     setScenes(next)
     setActive(next[0].id)
     setPendingChanges([])
     setSyncPlan([])
     setAssetMatches([])
     setTab('Scenes')
-    setAssistantReply(`Timeline assembled with ${next.length} of your own Flow images. Every image is a separate editable clip; narration timing is preserved.`)
+    setAssistantReply(`AI pacing assembled ${assetMatches.length} Flow images across ${next.length} editable timeline clips. Beats without a matched image remain as timed narration scenes, and each beat keeps its original duration.`)
   }
   function applySyncPlan() {
     if (!syncPlan.length) return
@@ -499,7 +523,7 @@ function App() {
             <p>{syncSummary}</p>
             <div className="sync-scene-list">{syncPlan.map((beat,index)=>{const start=syncPlan.slice(0,index).reduce((sum,item)=>sum+item.duration,0);const end=start+beat.duration;return <button className="sync-scene" key={index} type="button" onClick={()=>{if(audioRef.current){audioRef.current.currentTime=start;syncToAudioTime(start)}}} title={`Preview narration from ${time(start)}`}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span className="sync-scene-time">{time(start)} – {time(end)}</span><span>{beat.note}</span>{beat.framing && <small className="shot-meta">FRAME · {beat.framing}{beat.motion ? ` · MOVE · ${beat.motion}` : ""}</small>}{beat.assetStrategy && <small className="shot-meta">{beat.assetStrategy === "reuse" ? "↻ Reuse current visual with a new crop/move" : "＋ New image recommended"}</small>}{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></button>})}</div>
             <button className="sync-expand" onClick={()=>void expandShots()} disabled={expandBusy || syncPlan.length===0}><WandSparkles size={14}/>{expandBusy ? "Expanding shots…" : "Expand into camera shots"}</button>
-            <div className="asset-match-panel"><div><strong>Use your Flow AI images</strong><span>{assets.filter(asset=>asset.type.startsWith("image/")).length} images available · {syncPlan.length} narration beats</span></div><button className="asset-match-button" onClick={()=>void matchFlowImages()} disabled={matchBusy || !assets.some(asset=>asset.type.startsWith("image/"))}>{matchBusy ? "Matching images…" : "AI match my images to narration"}</button>{assetMatches.length>0 && <><p className="asset-match-success">{assetMatches.length} images matched. Your timeline will use all of them, even if the image count differs from the beat count.</p><div className="asset-match-list">{assetMatches.map(match=>{const asset=assets.find(item=>item.id===match.assetId);return <div className="asset-match-row" key={match.assetId}>{asset?.url && <img src={asset.url} alt={match.assetName}/>}<div className="asset-match-info"><span title={match.assetName}>{match.assetName}</span><select aria-label={`Narration beat for ${match.assetName}`} value={match.beatIndex} onChange={event=>setAssetMatches(current=>current.map(item=>item.assetId===match.assetId?{...item,beatIndex:Number(event.target.value)}:item))}>{syncPlan.map((beat,index)=><option key={index} value={index}>{String(index+1).padStart(2,"0")} · {beat.title}</option>)}</select><small>{match.reason}</small></div></div>})}</div><button className="sync-apply" onClick={applyAssetAssembly}>Build timeline with all {assetMatches.length} images</button></>}</div>
+            <div className="asset-match-panel"><div><strong>Use your Flow AI images</strong><span>{assets.filter(asset=>asset.type.startsWith("image/")).length} images available · {syncPlan.length} narration beats</span></div><button className="asset-match-button" onClick={()=>void matchFlowImages()} disabled={matchBusy || !assets.some(asset=>asset.type.startsWith("image/"))}>{matchBusy ? "Matching images…" : "AI match my images to narration"}</button>{assetMatches.length>0 && <><p className="asset-match-success">{assetMatches.length} images matched. Your timeline will use all of them, even if the image count differs from the beat count.</p><div className="asset-match-list">{assetMatches.map(match=>{const asset=assets.find(item=>item.id===match.assetId);return <div className="asset-match-row" key={match.assetId}>{asset?.url && <img src={asset.url} alt={match.assetName}/>}<div className="asset-match-info"><span title={match.assetName}>{match.assetName}</span><select aria-label={`Narration beat for ${match.assetName}`} value={match.beatIndex} onChange={event=>setAssetMatches(current=>current.map(item=>item.assetId===match.assetId?{...item,beatIndex:Number(event.target.value)}:item))}>{syncPlan.map((beat,index)=><option key={index} value={index}>{String(index+1).padStart(2,"0")} · {beat.title}</option>)}</select><small>{match.reason} · {syncPlan[match.beatIndex] ? `${(syncPlan[match.beatIndex].duration*getPacing((assetMatches.filter(item=>item.beatIndex===match.beatIndex)).length,assetMatches.filter(item=>item.beatIndex===match.beatIndex).findIndex(item=>item.assetId===match.assetId),syncPlan[match.beatIndex].title,syncPlan[match.beatIndex].note).share*syncPlan[match.beatIndex].duration).toFixed(1)}s suggested` : ''}</small></div></div>})}</div><button className="sync-apply" onClick={applyAssetAssembly}>Build timeline with all {assetMatches.length} images</button></>}</div>
             <button className="sync-apply" onClick={applySyncPlan}>Apply scene plan without image matching</button>
             <button className="sync-discard" onClick={()=>setSyncPlan([])}>Discard plan</button>
           </div>}
