@@ -85,3 +85,21 @@
 .asset-row-wrap{display:flex;align-items:center;gap:5px}
 .asset-row-wrap .asset-button{flex:1;min-width:0}
 .asset-row-wrap .delete-media-button{position:static;flex:none;width:27px;height:27px}
+
+
+/* Per-scene camera motion preview */
+.motion-live{font-size:8px;letter-spacing:.6px;color:#75d9ad;background:#75d9ad18;border:1px solid #75d9ad35;padding:3px 6px;border-radius:20px}
+.motion-select{width:100%;height:35px;padding:0 9px;border:1px solid #ffffff18;border-radius:6px;background:#171b28;color:#e6e8f0;font-size:10px;outline:none}
+.motion-select:focus{border-color:#a78bfa88}
+.preview-stage{isolation:isolate}
+.preview-stage>img.preview-motion{width:100%;height:100%;object-fit:contain;transform-origin:center;will-change:transform}
+.preview-stage>img.motion-zoom-in{animation:storyZoomIn var(--motion-duration,5s) ease-in-out infinite alternate}
+.preview-stage>img.motion-zoom-out{animation:storyZoomOut var(--motion-duration,5s) ease-in-out infinite alternate}
+.preview-stage>img.motion-pan-left{animation:storyPanLeft var(--motion-duration,5s) ease-in-out infinite alternate}
+.preview-stage>img.motion-pan-right{animation:storyPanRight var(--motion-duration,5s) ease-in-out infinite alternate}
+.preview-stage>img.motion-float{animation:storyFloat var(--motion-duration,5s) ease-in-out infinite alternate}
+@keyframes storyZoomIn{from{transform:scale(1)}to{transform:scale(calc(1 + var(--motion-amount,12%) / 100))}}
+@keyframes storyZoomOut{from{transform:scale(calc(1 + var(--motion-amount,12%) / 100))}to{transform:scale(1)}}
+@keyframes storyPanLeft{from{transform:scale(1.08) translateX(2%)}to{transform:scale(1.08) translateX(-2%)}}
+@keyframes storyPanRight{from{transform:scale(1.08) translateX(-2%)}to{transform:scale(1.08) translateX(2%)}}
+@keyframes storyFloat{from{transform:scale(1.06) translate(-1%,-.5%)}to{transform:scale(1.1) translate(1%,.5%)}}
