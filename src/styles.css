@@ -37,3 +37,10 @@
 .sync-scene>b{font-size:9px;color:#b9a8ff;white-space:nowrap}
 .sync-apply{margin-top:10px}
 .sync-discard{width:100%;margin-top:6px;border:1px solid #ffffff18;background:#ffffff06;color:#9ba3b5;border-radius:6px;padding:8px;font-size:9px}
+
+/* Mobile-friendly horizontal scene timeline */
+.visual-track-content{overflow-x:auto!important;overflow-y:hidden;min-width:0;touch-action:pan-x;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#7867c7 #171b27;overscroll-behavior-x:contain}
+.visual-track-content .timeline-clip{flex-shrink:0;min-width:82px}
+.visual-track-content::-webkit-scrollbar{height:5px}
+.visual-track-content::-webkit-scrollbar-track{background:#171b27;border-radius:8px}
+.visual-track-content::-webkit-scrollbar-thumb{background:#7867c7;border-radius:8px}
