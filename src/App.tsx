@@ -339,6 +339,7 @@ function App() {
     if(!syncPlan.length || !imageAssets.length || matchBusy) return
     setMatchBusy(true)
     setAssistantReply('')
+    let completedMatches:AssetMatch[]=[]
     try {
       const prepared:{id:string;name:string;mimeType:string;data:string}[]=[]
       for(let index=0;index<imageAssets.length;index+=8){
@@ -347,6 +348,7 @@ function App() {
       }
       const imageIds=new Set(prepared.map(asset=>asset.id))
       let completed=assetMatches.filter(item=>imageIds.has(item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
+      completedMatches=completed
       setAssetMatches(completed)
       const completedIds=new Set(completed.map(item=>item.assetId))
       const remaining=prepared.filter(asset=>!completedIds.has(asset.id))
@@ -359,6 +361,7 @@ function App() {
         const batchMatches:AssetMatch[]=data.matches.filter((item:AssetMatch)=>batch.some(asset=>asset.id===item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
         if(batchMatches.length!==batch.length) throw new Error('Gemini did not match every image in this batch. Completed batches have been saved; retry to continue.')
         completed=[...completed.filter(item=>!batchMatches.some(match=>match.assetId===item.assetId)),...batchMatches]
+        completedMatches=completed
         setAssetMatches(completed)
         setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. Completed batches are saved; remaining batches can be retried.`)
       }
@@ -368,7 +371,7 @@ function App() {
       setSyncSummary(`Matched all ${valid.length} Flow images to your narration. Review the image-to-story assignments, then build the timeline using every image.`)
     } catch(error) {
       const message=error instanceof Error?error.message:'Image matching failed.'
-      const count=assetMatches.length
+      const count=completedMatches.length
       setAssistantReply(count ? `${message} ${count} earlier matches are still available; press retry to continue.` : message)
     } finally { setMatchBusy(false) }
   }
