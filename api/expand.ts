@@ -73,6 +73,7 @@ export default async function handler(req: any, res: any) {
           framing: String(shot.framing || 'medium').slice(0, 40),
           motion: String(shot.motion || 'static').slice(0, 40),
           assetStrategy: shot.assetStrategy === 'new-image' ? 'new-image' : 'reuse',
+          parentIndex: parent.index,
         })
       })
     })
