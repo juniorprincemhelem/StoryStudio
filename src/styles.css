@@ -44,3 +44,5 @@
 .visual-track-content::-webkit-scrollbar{height:5px}
 .visual-track-content::-webkit-scrollbar-track{background:#171b27;border-radius:8px}
 .visual-track-content::-webkit-scrollbar-thumb{background:#7867c7;border-radius:8px}
+
+.asset-button{width:100%;border:0;text-align:left;background:transparent;padding:4px 2px;border-radius:6px}.asset-button:hover{background:#ffffff0b}
