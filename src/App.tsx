@@ -30,6 +30,7 @@ function App() {
   const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
   const [playing, setPlaying] = useState(false)
+  const [playbackTime, setPlaybackTime] = useState(0)
   const [assets, setAssets] = useState<{id:string; name:string; url:string; type:string}[]>([])
   const [mediaView, setMediaView] = useState<'grid'|'list'>('grid')
   const [mediaSearch, setMediaSearch] = useState('')
@@ -70,6 +71,25 @@ function App() {
     }
   }, [active])
   const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
+  useEffect(()=>{
+    if(!playing || !audioTrack) return
+    const audio=audioRef.current
+    if(!audio) return
+    const update=()=>{
+      const now=audio.currentTime
+      setPlaybackTime(now)
+      let elapsed=0
+      for(const scene of scenes){
+        if(now < elapsed + scene.duration){setActive(scene.id);break}
+        elapsed+=scene.duration
+      }
+    }
+    audio.addEventListener('timeupdate',update)
+    audio.addEventListener('seeked',update)
+    update()
+    return ()=>{audio.removeEventListener('timeupdate',update);audio.removeEventListener('seeked',update)}
+  },[playing,audioTrack,scenes])
+
   function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
   function openMediaDatabase(): Promise<IDBDatabase> {
     return new Promise((resolve,reject)=>{
@@ -342,7 +362,7 @@ function App() {
             {currentImage ? <img className={current?.motion && current.motion!=='none' ? `preview-motion motion-${current.motion}` : 'preview-motion'} style={{'--motion-duration': `${current?.duration || 5}s`, '--motion-amount': `${current?.motionAmount ?? 12}%`, animationPlayState: playing ? 'running' : 'paused'} as React.CSSProperties} src={currentImage.url} alt={current?.title}/> : <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import an image to bring this scene to life</span></div>}
             <div className="preview-label">SCENE {String(scenes.findIndex(s=>s.id===active)+1).padStart(2,'0')}</div>
           </div>
-          <div className="playback-controls"><div className="transport"><button className="transport-btn" onClick={()=>setActive(scenes[Math.max(0,scenes.findIndex(s=>s.id===active)-1)]?.id ?? active)}>‹</button><button className="play-btn" type="button" aria-label={playing ? 'Pause narration' : 'Play narration'} title={playing ? 'Pause' : 'Play'} onClick={async()=>{const audio=audioRef.current;if(playing){audio?.pause();setPlaying(false);return}if(audio){try{await audio.play();setPlaying(true)}catch{setPlaying(false);setAssistantReply('Could not play the narration. Try importing the audio again.')}}else{setPlaying(true)}}}>{playing ? <Pause size={16} fill="currentColor"/> : <Play size={16} fill="currentColor"/>}</button><button className="transport-btn" onClick={()=>setActive(scenes[Math.min(scenes.length-1,scenes.findIndex(s=>s.id===active)+1)]?.id ?? active)}>›</button></div><span className="timecode">{time(scenes.slice(0,scenes.findIndex(s=>s.id===active)).reduce((n,s)=>n+s.duration,0))} <span>/</span> {time(total)}</span><div className="playback-tools"><button className="icon-btn"><Volume2 size={16}/></button><button className="icon-btn"><Settings2 size={16}/></button></div></div>
+          <div className="playback-controls"><div className="transport"><button className="transport-btn" onClick={()=>setActive(scenes[Math.max(0,scenes.findIndex(s=>s.id===active)-1)]?.id ?? active)}>‹</button><button className="play-btn" type="button" aria-label={playing ? 'Pause narration' : 'Play narration'} title={playing ? 'Pause' : 'Play'} onClick={async()=>{const audio=audioRef.current;if(playing){audio?.pause();setPlaying(false);return}if(audio){try{await audio.play();setPlaying(true)}catch{setPlaying(false);setAssistantReply('Could not play the narration. Try importing the audio again.')}}else{setPlaying(true)}}}>{playing ? <Pause size={16} fill="currentColor"/> : <Play size={16} fill="currentColor"/>}</button><button className="transport-btn" onClick={()=>setActive(scenes[Math.min(scenes.length-1,scenes.findIndex(s=>s.id===active)+1)]?.id ?? active)}>›</button></div><span className="timecode">{time(audioTrack ? playbackTime : scenes.slice(0,scenes.findIndex(s=>s.id===active)).reduce((n,s)=>n+s.duration,0))} <span>/</span> {time(total)}</span><div className="playback-tools"><button className="icon-btn"><Volume2 size={16}/></button><button className="icon-btn"><Settings2 size={16}/></button></div></div>
         </div>
         <div className="timeline-panel">
           <div className="timeline-header"><div className="timeline-title">TIMELINE <span>{time(total)} total</span></div><div className="timeline-tools"><button className="icon-btn" onClick={()=>setZoom(Math.max(60,zoom-10))}>−</button><span>{zoom}%</span><button className="icon-btn" onClick={()=>setZoom(Math.min(160,zoom+10))}>+</button></div></div>
@@ -374,7 +394,7 @@ function App() {
           </div>}
         </div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
-        {audioTrack && <audio ref={audioRef} src={audioTrack.url} onEnded={()=>setPlaying(false)} preload="metadata"/>}
+        {audioTrack && <audio ref={audioRef} src={audioTrack.url} onTimeUpdate={()=>setPlaybackTime(audioRef.current?.currentTime ?? 0)} onSeeked={()=>setPlaybackTime(audioRef.current?.currentTime ?? 0)} onEnded={()=>{setPlaying(false);setPlaybackTime(audioTrack.duration)}} preload="metadata"/>}
         <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>Gemini-powered creative partner</span></div><span className="soon">BETA</span></div><p>Ask for story feedback, scene ideas, visual direction or pacing suggestions.</p><form className="assistant-form" onSubmit={e=>{e.preventDefault();void askAssistant()}}><input className="assistant-prompt" value={assistantInput} onChange={e=>setAssistantInput(e.target.value)} placeholder="Ask anything about your story…" aria-label="Ask the Studio assistant"/><button className="assistant-send" type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy?'Thinking…':<WandSparkles size={16}/>}</button></form>{assistantReply && <div className="assistant-reply" aria-live="polite">{assistantReply}</div>}
           {pendingChanges.length > 0 && <div className="ai-change-review">
             <div className="ai-change-heading"><strong>Proposed timeline edits</strong><span>{pendingChanges.length} changes</span></div>
