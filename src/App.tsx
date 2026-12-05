@@ -361,6 +361,7 @@ function App() {
           })
       const batches=pendingGroups.map(ids=>ids.map(id=>preparedById.get(id)!).filter(Boolean))
       const failed:string[][]=[]
+      const failedBatchNumbers:number[]=[]
       for(let index=0;index<batches.length;index++){
         const batch=batches[index]
         const batchNumber=index+1
@@ -377,6 +378,7 @@ function App() {
           setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. ${failed.length ? `${failed.length} batch(es) need retry.` : 'Completed batches are saved.'}`)
         } catch(error) {
           failed.push(batch.map(asset=>asset.id))
+          failedBatchNumbers.push(batchNumber)
           const message=error instanceof Error?error.message:'Image matching failed.'
           setAssistantReply(`Batch ${batchNumber} of ${batches.length} failed: ${message}`)
         }
@@ -384,7 +386,7 @@ function App() {
       setFailedMatchBatches(failed)
       if(failed.length){
         setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. ${failed.length} batch(es) failed and can be retried without rematching completed batches.`)
-        setAssistantReply(`${failed.length} batch(es) failed: ${failed.map((ids,index)=>`batch containing ${ids.length} image(s)`).join(', ')}. Select “Retry failed batches” to retry only these images.`)
+        setAssistantReply(`${failed.length} batch(es) failed: ${failedBatchNumbers.map(number=>`batch ${number}`).join(', ')}. Select “Retry failed batches” to retry only these images.`)
       } else {
         const valid=prepared.map(asset=>completed.find(item=>item.assetId===asset.id)).filter((item):item is AssetMatch=>Boolean(item))
         setAssetMatches(valid)
