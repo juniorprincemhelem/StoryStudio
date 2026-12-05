@@ -49,7 +49,7 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Supported proposed edits: change scene duration, rename a scene, or update its direction/note.
 - Proposed edits are shown for review before application.
 - API validates scene IDs and edit types; suggestions alone should not silently change the timeline.
-- Temporary Gemini server errors have retry handling in the main assistant and script-analysis endpoints.
+- Temporary Gemini server errors have retry handling in the main assistant, script-analysis, and image-matching endpoints. Image matching retries transient network/429/5xx failures up to three attempts.
 
 ### Script-to-scenes analysis
 - Creator can paste the narration script and import corresponding audio.
@@ -67,7 +67,8 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 ### Existing Flow image matching
 - Gemini inspects imported still images and matches each image to a narration beat.
 - Images are converted to smaller JPEG thumbnails in the browser before upload.
-- Matching requests are sent in batches of up to 8 images, with the narration beat list supplied to each batch.
+- Matching requests are sent in batches of up to 8 images, with the narration beat list supplied to each batch. Each batch retries transient network, rate-limit, and server failures up to three attempts.
+- Completed batches are saved into the review list immediately. If a later batch fails, those matches remain available; pressing the match button again skips already matched images and continues with the remaining ones.
 - Each image is assigned one best-matching beat; multiple images may be assigned to the same beat and beats may remain unmatched.
 - Results are reviewable. Creator can change each image's beat assignment before building the timeline.
 - Timeline assembly creates one clip per matched image, shares each beat's duration across its assigned images, and retains unmatched narration beats as no-image scenes.
@@ -114,6 +115,7 @@ Build this incrementally. First make a simple, reliable puppet work for one test
 - No automatic contextual SFX/music placement system yet.
 - Image matching does not yet globally optimise chronological ordering across separate batches.
 - Gemini image interpretation and scene plans can be wrong; keep review and correction tools.
+- Image matching preserves successful batches after a later failure, but thumbnail preparation still runs for the full image set when the workflow is retried.
 
 ## Technical architecture
 - **Frontend:** React 18, TypeScript, Vite.
