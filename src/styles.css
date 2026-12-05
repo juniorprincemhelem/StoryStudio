@@ -110,3 +110,9 @@
 .audio-scrubber::-webkit-slider-runnable-track{height:4px;border-radius:10px;background:#ffffff25}
 .audio-scrubber::-webkit-slider-thumb{margin-top:-5px}
 @media(max-width:650px){.audio-scrubber{width:100%;max-width:none;flex-basis:100%;margin:7px 0 0}.playback-controls{flex-wrap:wrap}.timecode{font-size:10px}}
+
+/* AI shot expansion review */
+.sync-expand{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;margin:12px 0 8px;padding:11px 14px;border:1px solid rgba(151,119,255,.32);border-radius:11px;background:rgba(125,91,220,.13);color:#d8c9ff;font:600 12px inherit;cursor:pointer;transition:background .2s,border-color .2s,transform .2s}
+.sync-expand:hover{background:rgba(125,91,255,.22);border-color:rgba(170,143,255,.6);transform:translateY(-1px)}
+.sync-expand:disabled{opacity:.55;cursor:wait;transform:none}
+.shot-meta{display:block;margin-top:5px;color:#b9a7ef;font-size:10px;font-style:normal;letter-spacing:.02em}
