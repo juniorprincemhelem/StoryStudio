@@ -102,7 +102,7 @@ function App() {
   const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const characterInputRef = useRef<HTMLInputElement>(null)
-  const characterDragRef = useRef<{layerId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number}|null>(null)
+  const characterDragRef = useRef<{layerId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number;keyframeTime:number}|null>(null)
   const eyeDragRef = useRef<{layerId:string;eyeId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number}|null>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
   const currentImage = assets.find(asset => asset.id === current?.image)
@@ -440,8 +440,9 @@ function App() {
     if (!selectedCharacterLayer || !current) return
     const time = Math.max(0, Math.min(current.duration, sceneLocalTime))
     const transform = getCharacterTransformAtTime(selectedCharacterLayer, time)
-    const record: CharacterTransformKeyframe = { id: 'transform-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), time: Number(time.toFixed(3)), ...transform, easing: 'ease-in-out' }
-    const frames = (selectedCharacterLayer.keyframes ?? []).filter(frame => Math.abs(frame.time - time) > 0.01)
+    const existing = (selectedCharacterLayer.keyframes ?? []).find(frame => Math.abs(frame.time - time) <= 0.1)
+    const record: CharacterTransformKeyframe = { id: existing?.id ?? 'transform-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), time: Number(time.toFixed(3)), ...transform, easing: existing?.easing ?? 'ease-in-out' }
+    const frames = (selectedCharacterLayer.keyframes ?? []).filter(frame => frame.id !== existing?.id)
     updateCharacterLayer(selectedCharacterLayer.id, { keyframes: [...frames, record].sort((left, right) => left.time - right.time) })
     setSelectedTransformKeyframeId(record.id)
   }
@@ -455,6 +456,27 @@ function App() {
       return { ...frame, ...patch, time: safeTime }
     }).sort((left, right) => left.time - right.time || left.id.localeCompare(right.id))
     updateCharacterLayer(selectedCharacterLayer.id, { keyframes: frames })
+  }
+  function simplifyCharacterKeyframes() {
+    if (!selectedCharacterLayer) return
+    const original = [...(selectedCharacterLayer.keyframes ?? [])].sort((a,b) => a.time-b.time)
+    if (original.length < 2) return
+    const merged: CharacterTransformKeyframe[] = []
+    for (const frame of original) {
+      const previous = merged[merged.length - 1]
+      if (previous && frame.time - previous.time < 0.1) merged[merged.length - 1] = frame
+      else merged.push(frame)
+    }
+    const simplified = merged.filter((frame,index) => {
+      if (index === 0) return true
+      const previous = merged[index - 1]
+      return !(Math.abs(frame.x-previous.x) <= 0.5 && Math.abs(frame.y-previous.y) <= 0.5 && Math.abs(frame.scale-previous.scale) <= 0.5 && Math.abs(frame.rotation-previous.rotation) <= 0.5)
+    })
+    if (simplified.length !== original.length) {
+      updateCharacterLayer(selectedCharacterLayer.id, { keyframes: simplified })
+      if (selectedTransformKeyframeId && !simplified.some(frame => frame.id === selectedTransformKeyframeId)) setSelectedTransformKeyframeId(simplified.at(-1)?.id ?? '')
+      setSelectedKeyframeIds([])
+    }
   }
   function removeTransformKeyframe(id: string) {
     if (!selectedCharacterLayer) return
@@ -498,7 +520,7 @@ function App() {
   function getLayerLookDirection(layer: CharacterLayer): LookDirection {
     return [...(layer.lookKeyframes ?? [])].filter(item => item.time <= sceneLocalTime).sort((a,b) => a.time-b.time).at(-1)?.direction ?? 'center'
   }
-  function updateCharacterLayer(layerId: string, patch: Partial<CharacterLayer>) {
+  function updateCharacterLayer(layerId: string, patch: Partial<CharacterLayer>, keyframeTime = sceneLocalTime) {
     const transformKeys = ['x','y','scale','rotation'] as const
     const hasTransformEdit = transformKeys.some(key => patch[key] !== undefined)
     setScenes(existing => existing.map(scene => scene.id === active ? {
@@ -506,11 +528,12 @@ function App() {
       characterLayers: (scene.characterLayers ?? []).map(layer => {
         if (layer.id !== layerId) return layer
         const frames = layer.keyframes ?? []
-        if (hasTransformEdit && frames.length && sceneLocalTime >= Math.min(...frames.map(frame => frame.time))) {
-          const currentTransform = getCharacterTransformAtTime(layer, sceneLocalTime)
+        if (hasTransformEdit && frames.length && keyframeTime >= Math.min(...frames.map(frame => frame.time))) {
+          const currentTransform = getCharacterTransformAtTime(layer, keyframeTime)
           const nextTransform = { ...currentTransform, ...Object.fromEntries(transformKeys.filter(key => patch[key] !== undefined).map(key => [key, patch[key]])) } as Pick<CharacterLayer,'x'|'y'|'scale'|'rotation'>
-          const nextFrame: CharacterTransformKeyframe = { id: 'transform-' + Date.now(), time: Number(sceneLocalTime.toFixed(3)), ...nextTransform, easing: frames.find(frame => Math.abs(frame.time-sceneLocalTime)<0.01)?.easing ?? 'ease-in-out' }
-          return { ...layer, keyframes: [...frames.filter(frame => Math.abs(frame.time-sceneLocalTime)>0.01), nextFrame].sort((left,right)=>left.time-right.time) }
+          const nearby = frames.find(frame => Math.abs(frame.time-keyframeTime) <= 0.1)
+          const nextFrame: CharacterTransformKeyframe = { id: nearby?.id ?? 'transform-' + Date.now(), time: Number(keyframeTime.toFixed(3)), ...nextTransform, easing: nearby?.easing ?? 'ease-in-out' }
+          return { ...layer, keyframes: [...frames.filter(frame => frame.id !== nearby?.id), nextFrame].sort((left,right)=>left.time-right.time) }
         }
         return { ...layer, ...patch }
       })
@@ -540,14 +563,17 @@ function App() {
   function beginCharacterDrag(event: React.PointerEvent<HTMLDivElement>, layer: CharacterLayer, stage: HTMLDivElement) {
     event.preventDefault(); event.stopPropagation()
     const rect = stage.getBoundingClientRect()
-    characterDragRef.current = { layerId: layer.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: layer.x, originY: layer.y, width: rect.width, height: rect.height }
+    const keyframeTime = Math.max(0, Math.min(current?.duration ?? 0, sceneLocalTime))
+    if (audioRef.current && !audioRef.current.paused) audioRef.current.pause()
+    setPlaying(false)
+    characterDragRef.current = { layerId: layer.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: layer.x, originY: layer.y, width: rect.width, height: rect.height, keyframeTime }
     event.currentTarget.setPointerCapture(event.pointerId)
     setSelectedCharacterLayerId(layer.id)
   }
   function moveCharacterDrag(event: React.PointerEvent<HTMLDivElement>) {
     const drag = characterDragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    updateCharacterLayer(drag.layerId, { x: Math.max(0, Math.min(100, drag.originX + (event.clientX - drag.startX) / drag.width * 100)), y: Math.max(0, Math.min(100, drag.originY + (event.clientY - drag.startY) / drag.height * 100)) })
+    updateCharacterLayer(drag.layerId, { x: Math.max(0, Math.min(100, drag.originX + (event.clientX - drag.startX) / drag.width * 100)), y: Math.max(0, Math.min(100, drag.originY + (event.clientY - drag.startY) / drag.height * 100)) }, drag.keyframeTime)
   }
   function endCharacterDrag(event: React.PointerEvent<HTMLDivElement>) {
     if (characterDragRef.current?.pointerId === event.pointerId) characterDragRef.current = null
@@ -957,6 +983,7 @@ function App() {
               <div className="keyframe-panel-heading"><div><div className="section-label">MOTION KEYFRAMES · {(selectedCharacterLayer.keyframes ?? []).length}</div><small>Character movement points</small></div><button type="button" className="keyframe-collapse" aria-expanded={keyframeListOpen} onClick={()=>setKeyframeListOpen(open=>!open)}>{keyframeListOpen?'Collapse':'Expand'} <ChevronDown size={14}/></button></div>
               <p className="character-prompt-note">Move the narration playhead, adjust the character, then capture its position, scale and rotation. Editing the character with existing keyframes creates or updates a keyframe at the playhead.</p>
               <button type="button" className="sync-apply" onClick={addTransformKeyframe}>＋ Add keyframe at current time ({sceneLocalTime.toFixed(2)}s)</button>
+              {(selectedCharacterLayer.keyframes ?? []).length > 1 && <button type="button" className="keyframe-simplify" onClick={simplifyCharacterKeyframes}>Simplify keyframes</button>}
               {keyframeListOpen && <>
                 {(selectedCharacterLayer.keyframes ?? []).length > 0 && <div className="keyframe-bulk-tools"><button type="button" onClick={()=>setSelectedKeyframeIds((selectedCharacterLayer.keyframes ?? []).map(frame=>frame.id))}>Select all</button><button type="button" onClick={()=>setSelectedKeyframeIds([])}>Clear selection</button><button type="button" className="keyframe-danger" onClick={()=>setConfirmClearKeyframes(true)}>Clear all</button></div>}
                 {selectedKeyframeIds.length > 0 && <div className="keyframe-selection-tools"><span>{selectedKeyframeIds.length} selected</span><button type="button" onClick={deleteSelectedKeyframes}>Delete selected</button></div>}
