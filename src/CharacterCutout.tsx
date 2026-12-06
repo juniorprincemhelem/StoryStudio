@@ -144,7 +144,7 @@ export default function CharacterCutout({ assets, onSave }: Props) {
     if (!color) return
     const next = floodMask(sourcePixels, color, tolerance, protectInside)
     updateResult(next, sourcePixels)
-  }, [sourcePixels, backgroundHex, tolerance, protectInside, edgeCleanup, updateResult])
+  }, [sourcePixels, backgroundHex, tolerance, protectInside, updateResult]
 
   useEffect(() => {
     if (!sourcePixels || !mask) return
