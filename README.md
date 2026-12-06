@@ -207,7 +207,8 @@ No bones, skinning, mesh deformation, skeletal puppet system, or background-remo
 | File | Responsibility |
 |---|---|
 | src/App.tsx | Main editor, project state, media handling, script workflow, image matching, playback, character layers and workspace tabs |
-| src/CharacterCutout.tsx | Browser-native flood-fill cutout, sampling, manual edge repair, and transparent PNG save |\n| src/cutout.css | Responsive styling for the cutout workspace |
+| src/CharacterCutout.tsx | Browser-native flood-fill cutout, sampling, manual edge repair, and transparent PNG save |
+| src/cutout.css | Responsive styling for the cutout workspace |
 | src/styles.css | Editor and workspace styling |
 | src/main.tsx | React application entry point |
 | api/ai.ts | Gemini natural-language assistant and validated scene-edit proposals |
