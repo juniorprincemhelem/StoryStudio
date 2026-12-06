@@ -65,6 +65,7 @@ function App() {
   const [selectedTransformKeyframeId, setSelectedTransformKeyframeId] = useState('')
   const [keyframeListOpen, setKeyframeListOpen] = useState(true)
   const [selectedKeyframeIds, setSelectedKeyframeIds] = useState<string[]>([])
+  const keyframeSelectionOwnerRef = useRef('')
   const [confirmClearKeyframes, setConfirmClearKeyframes] = useState(false)
   const keyframeTimelineRef = useRef<HTMLDivElement>(null)
   const keyframeDragRef = useRef<{id:string;pointerId:number}|null>(null)
@@ -107,6 +108,15 @@ function App() {
   const currentImage = assets.find(asset => asset.id === current?.image)
   const currentCharacterLayers = (current?.characterLayers ?? []).map(layer => ({ ...layer, asset: assets.find(asset => asset.id === layer.assetId) })).filter(layer => layer.asset?.kind === 'character' || layer.asset?.type === 'image/png')
   const selectedCharacterLayer = currentCharacterLayers.find(layer => layer.id === selectedCharacterLayerId)
+  useEffect(() => {
+    const owner = selectedCharacterLayerId ? `${active}:${selectedCharacterLayerId}` : `${active}:`
+    if (keyframeSelectionOwnerRef.current !== owner) {
+      keyframeSelectionOwnerRef.current = owner
+      setSelectedKeyframeIds([])
+      setSelectedTransformKeyframeId('')
+      setConfirmClearKeyframes(false)
+    }
+  }, [active, selectedCharacterLayerId])
   const sceneStartTime = scenes.slice(0, Math.max(0, scenes.findIndex(scene => scene.id === active))).reduce((sum, scene) => sum + scene.duration, 0)
   const sceneLocalTime = Math.max(0, playbackTime - sceneStartTime)
   const selectedCharacterTransform = selectedCharacterLayer ? getCharacterTransformAtTime(selectedCharacterLayer, sceneLocalTime) : null
@@ -437,7 +447,14 @@ function App() {
   }
   function updateTransformKeyframe(id: string, patch: Partial<CharacterTransformKeyframe>) {
     if (!selectedCharacterLayer) return
-    updateCharacterLayer(selectedCharacterLayer.id, { keyframes: (selectedCharacterLayer.keyframes ?? []).map(frame => frame.id === id ? { ...frame, ...patch, time: Math.max(0, Math.min(current?.duration ?? 30, patch.time ?? frame.time)) } : frame).sort((left, right) => left.time - right.time) })
+    const duration = Math.max(0, current?.duration ?? 30)
+    const frames = (selectedCharacterLayer.keyframes ?? []).map(frame => {
+      if (frame.id !== id) return frame
+      const requestedTime = patch.time === undefined || !Number.isFinite(patch.time) ? frame.time : patch.time
+      const safeTime = Math.round(Math.max(0, Math.min(duration, requestedTime)) * 1000) / 1000
+      return { ...frame, ...patch, time: safeTime }
+    }).sort((left, right) => left.time - right.time || left.id.localeCompare(right.id))
+    updateCharacterLayer(selectedCharacterLayer.id, { keyframes: frames })
   }
   function removeTransformKeyframe(id: string) {
     if (!selectedCharacterLayer) return
@@ -460,6 +477,7 @@ function App() {
     setSelectedTransformKeyframeId('')
     setSelectedKeyframeIds([])
     setConfirmClearKeyframes(false)
+    keyframeDragRef.current = null
   }
   function beginKeyframeDrag(event: React.PointerEvent<HTMLButtonElement>, id: string) {
     event.preventDefault(); event.stopPropagation()
