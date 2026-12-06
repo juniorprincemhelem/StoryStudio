@@ -333,7 +333,7 @@ function App() {
   function addCharacterLayer() {
     const asset = assets.find(item => item.id === selectedCharacterAssetId && item.kind === 'character')
     if (!asset) { setAssistantReply('Import or select a character PNG first.'); return }
-    const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: asset.id, x: 50, y: 52, scale: 100, rotation: 0, flipX: false, eyeLayers: [], eyeSpacing: 12, blink: { enabled: true, intervalMinSeconds: 2.5, intervalMaxSeconds: 5, durationSeconds: 0.12 }, lookKeyframes: [], keyframes: [] }
+    const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: asset.id, x: 50, y: 52, scale: 150, rotation: 0, flipX: false, eyeLayers: [], eyeSpacing: 12, blink: { enabled: true, intervalMinSeconds: 2.5, intervalMaxSeconds: 5, durationSeconds: 0.12 }, lookKeyframes: [], keyframes: [] }
     setScenes(existing => existing.map(scene => scene.id === active ? { ...scene, characterLayers: [...(scene.characterLayers ?? []), layer] } : scene))
     setSelectedCharacterLayerId(layer.id)
     setAssistantReply(`${asset.name} added to Scene ${scenes.findIndex(scene => scene.id === active) + 1}.`)
@@ -342,7 +342,7 @@ function App() {
     const asset = assets.find(item => item.id === id)
     if (asset?.kind === 'character') {
       setSelectedCharacterAssetId(id)
-      const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: id, x: 50, y: 52, scale: 100, rotation: 0, flipX: false, eyeLayers: [], eyeSpacing: 12, blink: { enabled: true, intervalMinSeconds: 2.5, intervalMaxSeconds: 5, durationSeconds: 0.12 }, lookKeyframes: [], keyframes: [] }
+      const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: id, x: 50, y: 52, scale: 150, rotation: 0, flipX: false, eyeLayers: [], eyeSpacing: 12, blink: { enabled: true, intervalMinSeconds: 2.5, intervalMaxSeconds: 5, durationSeconds: 0.12 }, lookKeyframes: [], keyframes: [] }
       setScenes(existing => existing.map(scene => scene.id === active ? { ...scene, characterLayers: [...(scene.characterLayers ?? []), layer] } : scene))
       setSelectedCharacterLayerId(layer.id)
       setAssistantReply(`${asset.name} added as a character layer.`)
