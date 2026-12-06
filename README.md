@@ -91,15 +91,20 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - The prompt can be copied. Generating it is a suggestion only: it does not create media or modify the project.
 - Gemini suggestions are not guaranteed to identify every character color correctly; inspect the recommended background before generating artwork.
 
-### Character cutout tool — Stage 1
-- The Cutout tab works on imported image assets and processes pixels locally in the browser; it does not call an AI service.
-- The default background sample is the top-left pixel. The creator can sample any pixel from the original preview or enter a six-digit hex color.
-- A tolerance slider controls how similar a pixel must be to the selected background.
-- The default **Protect enclosed areas** mode uses edge-connected flood fill: matching pixels are removed only when connected to the image boundary, preserving enclosed matching colors such as colored ears. Turning it off removes all matching pixels, including enclosed regions.
-- Original and result previews use checkerboard backgrounds. An edge-cleanup slider blends edge pixels with nearby foreground pixels to reduce background-colored fringing.
-- Manual Erase and Restore brushes can refine the result directly on the transparent preview. Reset returns to the current automatic flood-fill result.
-- Save creates a new transparent PNG in the existing IndexedDB images store. The source asset is never overwritten, and the cutout is not automatically assigned to a scene.
-- **Status:** deployed and production build passes. A real character image still needs to be tested in the live editor before calling the tool fully validated.
+### Character prompt builder
+- The Character tab accepts a short character description and optional style line.
+- A serverless `api/character-prompt.ts` route asks Gemini to suggest a flat background color and return a ready-to-paste full-body, no-eyes character prompt.
+- The prompt builder is optional assistance only. It does not generate, remove backgrounds from, or modify image files.
+- The creator removes the background externally and imports a ready transparent PNG through Character Layers.
+
+### Character layers — Stage 1
+- Transparent PNGs are imported through the dedicated Character Layers workspace and stored as original PNG files in the existing IndexedDB `images` object store, tagged with `kind: "character"`.
+- The importer does not draw the image to a canvas, flatten transparency, or convert it to JPEG. The original PNG blob is retained.
+- A scene can keep its existing background image and add one or more character layers above it.
+- Each character layer has normalized X/Y position, scale, rotation, and horizontal flip. Drag it directly in the preview or edit numeric fields in the inspector.
+- Character layer data is stored as an optional `characterLayers` array on each scene. Older saved projects without this field continue to load; existing scene background images and clips remain unchanged.
+- Character assets are kept separate from ordinary background images during AI image-to-beat matching.
+- **Status:** implementation is deployed only after a successful production build; test with a real transparent PNG on desktop and mobile before treating the workflow as end-to-end validated.
 
 ### First-stage 2D character rig workspace
 - A Rig inspector tab has been added.
@@ -111,14 +116,13 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 
 ## Character animation roadmap
 
-Build one stage at a time. Each stage must build, deploy, and be tested before the next begins. The intended character style is a flat 2D cutout on a background image, with independently animated eye layers and simple keyframed character movement. This roadmap does **not** call for bones, skinning, or mesh deformation.
+Build exactly these three stages, one at a time. Complete and deploy each stage before beginning the next. The target is a flat faceless 2D character cutout (for example, a rat) placed over a scene background, with independent 2D eyes and simple narration-driven character movement. The creator supplies transparent PNGs; StoryStudio does not remove backgrounds.
 
-1. **Stage 1 — Character cutout (implemented; real-image test pending):** sample the flat background from the top-left pixel, a clicked pixel, or a typed hex value; remove edge-connected matching pixels with adjustable tolerance; protect enclosed areas; provide manual erase/restore brushes and edge cleanup; show checkerboard previews; save a new transparent PNG in IndexedDB without changing the original.
-2. **Stage 2 — Character layers:** allow a scene to contain a background image and one or more transparent character cutout layers above it. Each character layer supports position, scale, rotation, horizontal flip, and vertical flip. Controls work by dragging in the preview and by numeric fields, including on mobile. Existing scenes and saved projects must continue to load.
-3. **Stage 3 — Flexible eye layers:** allow 1–8 independently positioned eye layers per character layer. Each eye has size, rotation, and one of four styles (round, oval, compound dome, or simple dot). Eyes can join blink groups and look-direction groups, support automatic random blinks every few seconds, and change look direction (left, right, up, down, center) over time. Eyes follow character movement, scaling, rotation, and horizontal flipping.
-4. **Stage 4 — Character keyframes:** keyframe character-layer position, scale, and rotation along the scene duration; support linear, ease-in, ease-out, and ease-in-out interpolation; show keyframes on the selected scene's timeline; keep narration audio as the master playback clock.
+1. **Stage 1 — Character layers (current):** import ready transparent PNGs as `character` assets without flattening or JPEG re-encoding; store original PNG blobs in IndexedDB; let a scene hold a background plus one or more character layers; edit X/Y position, scale, rotation and horizontal flip by preview dragging and numeric fields; support mobile and preserve old projects.
+2. **Stage 2 — Flexible eye layers:** add 1–8 eye layers per character layer; drag into place and set size, rotation and spacing; choose round white eye with dark pupil, oval, or dot; support automatic random blinks and left/right/up/down/center look direction that can change over time; eyes follow the parent character's transforms.
+3. **Stage 3 — Character keyframes:** keyframe character-layer position, scale and rotation over scene duration; support linear, ease-in, ease-out and ease-in-out; display keyframes on the selected scene timeline; preview animation in sync with narration audio, which remains the master clock.
 
-The old Rig tab is only a visual skeleton guide. Its controls rotate an overlay and do not animate the artwork. It remains a prototype until replaced by the layer-based workflow above.
+No bones, skinning, mesh deformation, skeletal puppet system, or background-removal/cutout tool is part of this roadmap. AI-suggested changes must remain reviewable and must never be silently applied.
 
 ## Known limitations / not yet implemented
 - No finished MP4/video export pipeline yet.
@@ -127,9 +131,10 @@ The old Rig tab is only a visual skeleton guide. Its controls rotate an overlay 
 - Script scene timings are weighted estimates scaled to audio duration.
 - Pause detection is signal-energy heuristic only.
 - Camera movement is currently a basic preview treatment, not a complete render/export animation pipeline.
-- No full keyframe animation engine yet.
-- Stage 1 browser-native character cutout is implemented and deployed, but still awaits validation with a real Flow-generated character image.
-- Character background/foreground layers, flexible animated eye layers, and character keyframes are not implemented yet; the existing Rig tab remains a non-deforming visual guide prototype.
+- **Stage 1 character layers:** implementation must still be tested with real transparent PNGs and on mobile; PNG import is designed to preserve the original blob and alpha channel.
+- Stage 2 independent eye layers, blink automation and look-direction animation are not implemented yet.
+- Stage 3 character-layer keyframes and timeline display are not implemented yet.
+- There is no background-removal/cutout feature. Creators remove backgrounds externally and import ready transparent PNGs.
 - No automatic contextual SFX/music placement system yet.
 - Image matching does not yet globally optimise chronological ordering across separate batches.
 - Gemini image interpretation and scene plans can be wrong; keep review and correction tools.
@@ -148,7 +153,7 @@ The old Rig tab is only a visual skeleton guide. Its controls rotate an overlay 
 ### Main project files
 | File | Responsibility |
 |---|---|
-| src/App.tsx | Main editor, project state, media handling, script workflow, image matching, playback, inspector and workspace tabs |\n| src/CharacterCutout.tsx | Browser-native flood-fill cutout, sampling, manual edge repair, and transparent PNG save |\n| src/cutout.css | Responsive styling for the cutout workspace |
+| src/App.tsx | Main editor, project state, media handling, script workflow, image matching, playback, character layers and workspace tabs |\n| src/CharacterCutout.tsx | Browser-native flood-fill cutout, sampling, manual edge repair, and transparent PNG save |\n| src/cutout.css | Responsive styling for the cutout workspace |
 | src/styles.css | Editor and workspace styling |
 | src/main.tsx | React application entry point |
 | api/ai.ts | Gemini natural-language assistant and validated scene-edit proposals |
@@ -188,9 +193,9 @@ If you are another AI assistant continuing this repository:
 
 ### Recommended next development priorities
 1. Test Stage 1 cutout with real Flow character images, including one with enclosed areas similar to the sampled background.
-2. Implement Stage 2 character/background layers with mobile drag and numeric transforms.
-3. Implement Stage 3 flexible eye layers and groups.
-4. Implement Stage 4 character-layer keyframes synced to narration.
+2. Test Stage 1 with transparent PNGs on Android/mobile and desktop, including multiple character layers and old saved projects.
+3. Implement Stage 2 flexible eye layers and groups.
+4. Implement Stage 3 character-layer keyframes synced to narration.
 5. Improve image matching with global sequence/order awareness across batches.
 6. Build a reviewable scene-boundary suggestion workflow using narration pause markers.
 7. Build contextual SFX suggestions and manual audio placement.
