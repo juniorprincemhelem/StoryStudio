@@ -79,7 +79,8 @@ function App() {
   const [matchBusy, setMatchBusy] = useState(false)
   const [assetMatches, setAssetMatches] = useState<AssetMatch[]>([])
   const [matchProgress, setMatchProgress] = useState('')
-  const [failedMatchBatches, setFailedMatchBatches] = useState<string[][]>([])
+  const [failedMatchBatches, setFailedMatchBatches] = useState<{ batchNumber: number; assetIds: string[] }[]>([])
+  const [matchBatchTotal, setMatchBatchTotal] = useState(0)
   const audioRef = useRef<HTMLAudioElement>(null)
   const visualTrackRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState('Scenes')
@@ -636,35 +637,31 @@ function App() {
   async function matchFlowImages() {
     const imageAssets=assets.filter(asset=>asset.type.startsWith('image/') && asset.kind !== 'character')
     if(!syncPlan.length || !imageAssets.length || matchBusy) return
+    const retrying=failedMatchBatches.length>0
     setMatchBusy(true)
     setAssistantReply('')
+    setMatchProgress('')
     try {
-      const prepared:{id:string;name:string;mimeType:string;data:string}[]=[]
-      for(let index=0;index<imageAssets.length;index+=8){
-        const batch=await Promise.all(imageAssets.slice(index,index+8).map(makeAssetThumbnail))
-        prepared.push(...batch)
-      }
-      const imageIds=new Set(prepared.map(asset=>asset.id))
+      const imageIds=new Set(imageAssets.map(asset=>asset.id))
       const validExisting=assetMatches.filter(item=>imageIds.has(item.assetId)&&Number.isInteger(item.beatIndex)&&item.beatIndex>=0&&item.beatIndex<syncPlan.length)
       let completed=[...validExisting]
       setAssetMatches(completed)
       const completedIds=new Set(completed.map(item=>item.assetId))
-      const preparedById=new Map(prepared.map(asset=>[asset.id,asset]))
-      const pendingGroups=failedMatchBatches.length
-        ? failedMatchBatches.map(ids=>ids.filter(id=>preparedById.has(id)&&!completedIds.has(id))).filter(ids=>ids.length>0)
-        : Array.from({length:Math.ceil(prepared.filter(asset=>!completedIds.has(asset.id)).length/8)},(_,index)=>{
-            const remaining=prepared.filter(asset=>!completedIds.has(asset.id))
-            return remaining.slice(index*8,index*8+8).map(asset=>asset.id)
-          })
-      const batches=pendingGroups.map(ids=>ids.map(id=>preparedById.get(id)!).filter(Boolean))
-      const failed:string[][]=[]
-      const failedBatchNumbers:number[]=[]
-      for(let index=0;index<batches.length;index++){
-        const batch=batches[index]
-        const batchNumber=index+1
-        setMatchProgress(`Matching batch ${batchNumber} of ${batches.length}`)
+      const assetsById=new Map(imageAssets.map(asset=>[asset.id,asset]))
+      const totalBatches=retrying ? (matchBatchTotal || Math.ceil(imageAssets.length/8)) : Math.ceil(imageAssets.length/8)
+      if(!retrying) setMatchBatchTotal(totalBatches)
+      const batches=retrying
+        ? failedMatchBatches.map(batch=>({batchNumber:batch.batchNumber,assets:batch.assetIds.filter(id=>assetsById.has(id)&&!completedIds.has(id)).map(id=>assetsById.get(id)!).filter(Boolean)})).filter(batch=>batch.assets.length>0)
+        : Array.from({length:totalBatches},(_,index)=>({batchNumber:index+1,assets:imageAssets.slice(index*8,index*8+8).filter(asset=>!completedIds.has(asset.id))})).filter(batch=>batch.assets.length>0)
+      const failed:{batchNumber:number;assetIds:string[]}[]=[]
+      const failedMessages:string[]=[]
+      for(const batchGroup of batches){
+        const batchNumber=batchGroup.batchNumber
+        const batch=batchGroup.assets
+        setMatchProgress(`${retrying?'Retrying':'Matching'} batch ${batchNumber} of ${totalBatches}`)
         try {
-          const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:batch,beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt}))})})
+          const prepared=await Promise.all(batch.map(makeAssetThumbnail))
+          const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:prepared,beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt}))})})
           const data=await response.json().catch(()=>({}))
           if(!response.ok) throw new Error(data.error || 'Could not match these images.')
           if(!Array.isArray(data.matches)) throw new Error('The image matcher returned an invalid result.')
@@ -672,21 +669,21 @@ function App() {
           if(batchMatches.length!==batch.length) throw new Error('Gemini did not match every image in this batch. Please retry this batch.')
           completed=[...completed.filter(item=>!batchMatches.some(match=>match.assetId===item.assetId)),...batchMatches]
           setAssetMatches(completed)
-          setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. ${failed.length ? `${failed.length} batch(es) need retry.` : 'Completed batches are saved.'}`)
+          setSyncSummary(`Matched ${completed.length} of ${imageAssets.length} images. Completed batches are saved.`)
         } catch(error) {
-          failed.push(batch.map(asset=>asset.id))
-          failedBatchNumbers.push(batchNumber)
-          const message=error instanceof Error?error.message:'Image matching failed.'
-          setAssistantReply(`Batch ${batchNumber} of ${batches.length} failed: ${message}`)
+          failed.push({batchNumber,assetIds:batch.map(asset=>asset.id)})
+          failedMessages.push(error instanceof Error?error.message:'Image matching failed.')
         }
       }
       setFailedMatchBatches(failed)
       if(failed.length){
-        setSyncSummary(`Matched ${completed.length} of ${prepared.length} images. ${failed.length} batch(es) failed and can be retried without rematching completed batches.`)
-        setAssistantReply(`${failed.length} batch(es) failed: ${failedBatchNumbers.map(number=>`batch ${number}`).join(', ')}. Select “Retry failed batches” to retry only these images.`)
+        setSyncSummary(`Matched ${completed.length} of ${imageAssets.length} images. ${failed.length} batch(es) failed and can be retried without rematching completed batches.`)
+        setAssistantReply(`${failed.length} batch(es) failed: ${failed.map((batch,index)=>`batch ${batch.batchNumber} (${failedMessages[index]})`).join('; ')}. Select “Retry failed batches” to retry only these images.`)
       } else {
-        const valid=prepared.map(asset=>completed.find(item=>item.assetId===asset.id)).filter((item):item is AssetMatch=>Boolean(item))
+        const valid=imageAssets.map(asset=>completed.find(item=>item.assetId===asset.id)).filter((item):item is AssetMatch=>Boolean(item))
         setAssetMatches(valid)
+        setFailedMatchBatches([])
+        setMatchBatchTotal(0)
         setSyncSummary(`Matched all ${valid.length} Flow images to your narration. Review the image-to-story assignments, then build the timeline using every image.`)
         setAssistantReply('')
       }
