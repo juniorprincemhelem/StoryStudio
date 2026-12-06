@@ -348,7 +348,7 @@ function App() {
     setScenes(existing=>existing.map(scene=>scene.id===active?{...scene,image:id}:scene))
     setAssistantReply('Image assigned as the scene background.')
   }
-  function beginCharacterDrag(event: React.PointerEvent<HTMLImageElement>, layer: CharacterLayer, stage: HTMLDivElement) {
+  function beginCharacterDrag(event: React.PointerEvent<HTMLDivElement>, layer: CharacterLayer, stage: HTMLDivElement) {
     event.preventDefault(); event.stopPropagation()
     const rect = stage.getBoundingClientRect()
     characterDragRef.current = { layerId: layer.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: layer.x, originY: layer.y, width: rect.width, height: rect.height }
