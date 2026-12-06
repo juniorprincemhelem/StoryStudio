@@ -104,7 +104,7 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Each character layer has normalized X/Y position, scale, rotation, and horizontal flip. Drag it directly in the preview or edit numeric fields in the inspector.
 - Character layer data is stored as an optional `characterLayers` array on each scene. Older saved projects without this field continue to load; existing scene background images and clips remain unchanged.
 - Character assets are kept separate from ordinary background images during AI image-to-beat matching.
-- **Status:** deployed to production. Vercel ran `npm run build` (`tsc -b && vite build`) successfully and the production URL returns HTTP 200. A real transparent PNG and mobile interaction test are still required before calling the workflow end-to-end validated.
+- **Status:** deployed to production. A real transparent PNG and mobile interaction test are still required before calling the workflow end-to-end validated.
 
 ### First-stage 2D character rig workspace
 - A Rig inspector tab has been added.
@@ -185,7 +185,7 @@ No bones, skinning, mesh deformation, skeletal puppet system, or background-remo
 - Pause detection is signal-energy heuristic only.
 - Camera movement is currently a basic preview treatment, not a complete render/export animation pipeline.
 - **Stage 1 character layers:** implementation must still be tested with real transparent PNGs and on mobile; PNG import is designed to preserve the original blob and alpha channel.
-- Stage 2 independent eye layers, blink automation and look-direction animation are not implemented yet.
+- **Stage 2 eye layers:** implemented in the editor and persisted through the existing `eyeLayers`, `eyeSpacing`, `blink` and `lookKeyframes` schema fields. Preview/mobile interaction still requires user testing. Automatic blinking runs while preview playback is active; timed look changes follow the narration clock when audio is loaded.
 - Stage 3 character-layer keyframes and timeline display are not implemented yet.
 - There is no background-removal/cutout feature. Creators remove backgrounds externally and import ready transparent PNGs.
 - No automatic contextual SFX/music placement system yet.
@@ -247,7 +247,7 @@ If you are another AI assistant continuing this repository:
 ### Recommended next development priorities
 1. Test Stage 1 cutout with real Flow character images, including one with enclosed areas similar to the sampled background.
 2. Test Stage 1 with transparent PNGs on Android/mobile and desktop, including multiple character layers and old saved projects.
-3. Implement Stage 2 flexible eye layers and groups.
+3. Test Stage 2 eyes on real transparent character PNGs, including dragging, pair spacing, styles, blinking, timed looks, transforms, save/reload and Android/mobile.
 4. Implement Stage 3 character-layer keyframes synced to narration.
 5. Improve image matching with global sequence/order awareness across batches.
 6. Build a reviewable scene-boundary suggestion workflow using narration pause markers.
