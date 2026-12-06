@@ -53,6 +53,9 @@ function App() {
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
   const [playing, setPlaying] = useState(false)
   const [playbackTime, setPlaybackTime] = useState(0)
+  const [blinkStates, setBlinkStates] = useState<Record<string, boolean>>({})
+  const [lookTimeInput, setLookTimeInput] = useState('0')
+  const [lookDirectionInput, setLookDirectionInput] = useState<LookDirection>('center')
   const [assets, setAssets] = useState<{id:string; name:string; url:string; type:string; kind?:'character'}[]>([])
   const [mediaView, setMediaView] = useState<'grid'|'list'>('grid')
   const [mediaSearch, setMediaSearch] = useState('')
@@ -86,10 +89,14 @@ function App() {
   const inputRef = useRef<HTMLInputElement>(null)
   const characterInputRef = useRef<HTMLInputElement>(null)
   const characterDragRef = useRef<{layerId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number}|null>(null)
+  const eyeDragRef = useRef<{layerId:string;eyeId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number}|null>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
   const currentImage = assets.find(asset => asset.id === current?.image)
   const currentCharacterLayers = (current?.characterLayers ?? []).map(layer => ({ ...layer, asset: assets.find(asset => asset.id === layer.assetId) })).filter(layer => layer.asset?.kind === 'character' || layer.asset?.type === 'image/png')
   const selectedCharacterLayer = currentCharacterLayers.find(layer => layer.id === selectedCharacterLayerId)
+  const sceneStartTime = scenes.slice(0, Math.max(0, scenes.findIndex(scene => scene.id === active))).reduce((sum, scene) => sum + scene.duration, 0)
+  const sceneLocalTime = audioTrack ? Math.max(0, playbackTime - sceneStartTime) : 0
+  const selectedLook = [...(selectedCharacterLayer?.lookKeyframes ?? [])].filter(item => item.time <= sceneLocalTime).sort((a,b) => a.time-b.time).at(-1)?.direction ?? 'center'
   useEffect(()=>{
     try {
       const saved: SavedProject = { characterRigSchemaVersion: 1, scenes, active, project, scriptText, syncPlan, syncSummary }
@@ -99,6 +106,26 @@ function App() {
     }
   }, [scenes, active, project, scriptText, syncPlan, syncSummary])
   const total = useMemo(() => Math.max(scenes.reduce((n, s) => n + s.duration, 0), audioTrack?.duration ?? 0), [scenes, audioTrack])
+  useEffect(() => {
+    if (!playing) { setBlinkStates({}); return }
+    let cancelled = false
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const activeLayers = scenes.flatMap(scene => (scene.characterLayers ?? []).filter(layer => layer.blink?.enabled !== false && (layer.eyeLayers ?? []).length).map(layer => ({ id: layer.id, settings: layer.blink ?? { enabled: true, intervalMinSeconds: 2.5, intervalMaxSeconds: 5, durationSeconds: 0.12 } })))
+    activeLayers.forEach(({id,settings}) => {
+      const min = Math.max(0.5, Math.min(settings.intervalMinSeconds || 2.5, settings.intervalMaxSeconds || 5))
+      const max = Math.max(min, settings.intervalMaxSeconds || 5)
+      const schedule = () => {
+        const delay = (min + Math.random()*(max-min))*1000
+        timers.push(setTimeout(() => {
+          if (cancelled) return
+          setBlinkStates(current => ({...current,[id]:true}))
+          timers.push(setTimeout(() => { if (!cancelled) setBlinkStates(current => ({...current,[id]:false})); schedule() }, Math.max(60, (settings.durationSeconds || 0.12)*1000)))
+        }, delay))
+      }
+      schedule()
+    })
+    return () => { cancelled = true; timers.forEach(clearTimeout) }
+  }, [playing, scenes])
   useEffect(()=>{
     const track = visualTrackRef.current
     const clip = track?.querySelector<HTMLElement>(`[data-scene-id="${active}"]`)
@@ -335,6 +362,36 @@ function App() {
   }
   function endCharacterDrag(event: React.PointerEvent<HTMLDivElement>) {
     if (characterDragRef.current?.pointerId === event.pointerId) characterDragRef.current = null
+    if (eyeDragRef.current?.pointerId === event.pointerId) eyeDragRef.current = null
+  }
+  function beginEyeDrag(event: React.PointerEvent<HTMLDivElement>, layerId: string, eye: CharacterEyeLayer, stage: HTMLDivElement) {
+    event.preventDefault(); event.stopPropagation()
+    const rect = stage.getBoundingClientRect()
+    eyeDragRef.current = { layerId, eyeId: eye.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: eye.x, originY: eye.y, width: rect.width * 0.28, height: rect.height }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setSelectedCharacterLayerId(layerId)
+  }
+  function moveEyeDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = eyeDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    setScenes(existing => existing.map(scene => scene.id === active ? { ...scene, characterLayers: (scene.characterLayers ?? []).map(layer => layer.id === drag.layerId ? { ...layer, eyeLayers: (layer.eyeLayers ?? []).map(eye => eye.id === drag.eyeId ? { ...eye, x: Math.max(0, Math.min(100, drag.originX + (event.clientX-drag.startX)/Math.max(1,drag.width)*100)), y: Math.max(0, Math.min(100, drag.originY + (event.clientY-drag.startY)/Math.max(1,drag.height)*100)) } : eye) } : layer) } : scene))
+  }
+  function addEyeLayer() {
+    if (!selectedCharacterLayer) return
+    const eyes = selectedCharacterLayer.eyeLayers ?? []
+    if (eyes.length >= 8) return
+    const eye: CharacterEyeLayer = { id: 'eye-' + Date.now() + '-' + Math.random().toString(36).slice(2,6), x: eyes.length % 2 ? 57 : 43, y: 29 + Math.floor(eyes.length/2)*9, width: 9, height: 12, rotation: 0, style: 'round' }
+    updateCharacterLayer(selectedCharacterLayer.id, { eyeLayers: [...eyes, eye] })
+  }
+  function updateEyeLayer(eyeId: string, patch: Partial<CharacterEyeLayer>) {
+    if (!selectedCharacterLayer) return
+    updateCharacterLayer(selectedCharacterLayer.id, { eyeLayers: (selectedCharacterLayer.eyeLayers ?? []).map(eye => eye.id === eyeId ? { ...eye, ...patch } : eye) })
+  }
+  function addLookKeyframe() {
+    if (!selectedCharacterLayer) return
+    const time = Math.max(0, Number(lookTimeInput) || 0)
+    const records = (selectedCharacterLayer.lookKeyframes ?? []).filter(item => Math.abs(item.time-time) > 0.001)
+    updateCharacterLayer(selectedCharacterLayer.id, { lookKeyframes: [...records, { id: 'look-' + Date.now(), time, direction: lookDirectionInput }].sort((a,b)=>a.time-b.time) })
   }
   async function deleteMedia(id:string) {
     const item=assets.find(asset=>asset.id===id)
@@ -646,7 +703,7 @@ function App() {
           <div className="canvas-topline"><div><span className="live-dot"/> PREVIEW <span className="muted">· Scene {scenes.findIndex(s=>s.id===active)+1} of {scenes.length}</span></div><button className="icon-btn"><MonitorPlay size={16}/></button></div>
           <div className="preview-stage" onPointerMove={moveCharacterDrag} onPointerUp={endCharacterDrag} onPointerCancel={endCharacterDrag} style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`}}>
             {currentImage ? <img key={`${current?.id}-${current?.transitionIn}`} className={`preview-motion transition-${current?.transitionIn || 'cut'}${current?.motion && current.motion!=='none' ? ` motion-${current.motion}` : ''}`} style={{'--motion-duration': `${current?.duration || 5}s`, '--motion-amount': `${current?.motionAmount ?? 12}%`, animationPlayState: playing ? 'running' : 'paused'} as React.CSSProperties} src={currentImage.url} alt={current?.title}/> : (!currentCharacterLayers.length ? <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import a background or add a character PNG</span></div> : null)}
-            {currentCharacterLayers.map(({id,assetId,x,y,scale,rotation,flipX,asset}) => asset?.url ? <img key={id} src={asset.url} alt={asset.name} draggable={false} onPointerDown={event=>beginCharacterDrag(event,{id,assetId,x,y,scale,rotation,flipX},event.currentTarget.parentElement as HTMLDivElement)} className={`character-layer-preview${selectedCharacterLayerId===id ? ' selected-character-layer' : ''}`} style={{left:`${x}%`,top:`${y}%`,width:`${28*scale/100}%`,transform:`translate(-50%,-50%) rotate(${rotation}deg) scaleX(${flipX?-1:1})`}}/> : null)}
+            {currentCharacterLayers.map(({id,assetId,x,y,scale,rotation,flipX,eyeLayers,blink,asset}) => asset?.url ? <div key={id} className={`character-layer-preview${selectedCharacterLayerId===id ? ' selected-character-layer' : ''}`} onPointerDown={event=>beginCharacterDrag(event,{id,assetId,x,y,scale,rotation,flipX},event.currentTarget.parentElement as HTMLDivElement)} style={{left:`${x}%`,top:`${y}%`,width:`${28*scale/100}%`,transform:`translate(-50%,-50%) rotate(${rotation}deg) scaleX(${flipX?-1:1})`}}><img src={asset.url} alt={asset.name} draggable={false}/>{(eyeLayers ?? []).map(eye=><div key={eye.id} className={`character-eye eye-${eye.style}${blinkStates[id] && blink?.enabled !== false ? ' eye-blinking' : ''}`} onPointerDown={event=>beginEyeDrag(event,id,eye,event.currentTarget.closest('.preview-stage') as HTMLDivElement)} style={{left:`${eye.x}%`,top:`${eye.y}%`,width:`${eye.width}%`,height:`${eye.height}%`,transform:`translate(-50%,-50%) rotate(${eye.rotation}deg)`,'--look-x':selectedCharacterLayerId===id ? (selectedLook==='left'?-22:selectedLook==='right'?22:0)+'%' : '0%','--look-y':selectedCharacterLayerId===id ? (selectedLook==='up'?-22:selectedLook==='down'?22:0)+'%' : '0%'} as React.CSSProperties}><span className="eye-pupil"/></div>)}</div> : null)}
             <div className="preview-label">SCENE {String(scenes.findIndex(s=>s.id===active)+1).padStart(2,'0')}</div>
           </div>
           <div className="playback-controls"><div className="transport"><button className="transport-btn" onClick={()=>setActive(scenes[Math.max(0,scenes.findIndex(s=>s.id===active)-1)]?.id ?? active)}>‹</button><button className="play-btn" type="button" aria-label={playing ? 'Pause narration' : 'Play narration'} title={playing ? 'Pause' : 'Play'} onClick={async()=>{const audio=audioRef.current;if(playing){audio?.pause();setPlaying(false);return}if(audio){try{await audio.play();setPlaying(true)}catch{setPlaying(false);setAssistantReply('Could not play the narration. Try importing the audio again.')}}else{setPlaying(true)}}}>{playing ? <Pause size={16} fill="currentColor"/> : <Play size={16} fill="currentColor"/>}</button><button className="transport-btn" onClick={()=>setActive(scenes[Math.min(scenes.length-1,scenes.findIndex(s=>s.id===active)+1)]?.id ?? active)}>›</button></div><span className="timecode">{time(audioTrack ? playbackTime : scenes.slice(0,scenes.findIndex(s=>s.id===active)).reduce((n,s)=>n+s.duration,0))} <span>/</span> {time(total)}</span>{audioTrack && <input className="audio-scrubber" aria-label="Seek narration" type="range" min="0" max={audioTrack.duration} step="0.05" value={Math.min(playbackTime,audioTrack.duration)} onChange={e=>{const next=Number(e.target.value);if(audioRef.current)audioRef.current.currentTime=next;syncToAudioTime(next)}}/>}<div className="playback-tools"><button className="icon-btn"><Volume2 size={16}/></button><button className="icon-btn"><Settings2 size={16}/></button></div></div>
@@ -710,9 +767,9 @@ function App() {
               <label>Rotation (°)<input type="number" min="-180" max="180" step="1" value={Math.round(selectedCharacterLayer.rotation)} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{rotation:Math.max(-180,Math.min(180,Number(event.target.value)||0))})}/></label>
             </div>
             <label className="character-flip-control"><input type="checkbox" checked={selectedCharacterLayer.flipX} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{flipX:event.target.checked})}/> Flip horizontally</label>
-            <button type="button" className="delete-scene character-remove-layer" onClick={()=>{setScenes(existing=>existing.map(scene=>scene.id===active?{...scene,characterLayers:(scene.characterLayers??[]).filter(layer=>layer.id!==selectedCharacterLayer.id)}:scene));setSelectedCharacterLayerId('')}}>Remove selected layer</button>
+            <div className="eye-editor"><div className="section-label">EYE LAYERS · {(selectedCharacterLayer.eyeLayers ?? []).length}/8</div><p className="character-prompt-note">Drag an eye directly on the preview. Eyes are positioned in character-local coordinates and follow its transforms.</p><button type="button" className="sync-apply" disabled={(selectedCharacterLayer.eyeLayers ?? []).length>=8} onClick={addEyeLayer}><Plus size={14}/> Add eye layer</button><div className="field"><label>Pair spacing (%) <span>{selectedCharacterLayer.eyeSpacing ?? 12}</span></label><input type="number" min="0" max="60" value={selectedCharacterLayer.eyeSpacing ?? 12} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{eyeSpacing:Math.max(0,Math.min(60,Number(event.target.value)||0))})}/><button type="button" className="eye-pair-button" disabled={(selectedCharacterLayer.eyeLayers ?? []).length<2} onClick={()=>{const eyes=[...(selectedCharacterLayer.eyeLayers ?? [])];const spacing=selectedCharacterLayer.eyeSpacing ?? 12;eyes[0]={...eyes[0],x:50-spacing/2};eyes[1]={...eyes[1],x:50+spacing/2};updateCharacterLayer(selectedCharacterLayer.id,{eyeLayers:eyes})}}>Arrange first pair</button></div>{(selectedCharacterLayer.eyeLayers ?? []).map((eye,index)=><div className="eye-record" key={eye.id}><div className="eye-record-head"><strong>Eye {index+1}</strong><button type="button" onClick={()=>updateCharacterLayer(selectedCharacterLayer.id,{eyeLayers:(selectedCharacterLayer.eyeLayers ?? []).filter(item=>item.id!==eye.id)})}>Remove</button></div><div className="character-number-grid"><label>Width (%)<input type="number" min="1" max="40" value={eye.width} onChange={event=>updateEyeLayer(eye.id,{width:Math.max(1,Math.min(40,Number(event.target.value)||1))})}/></label><label>Height (%)<input type="number" min="1" max="50" value={eye.height} onChange={event=>updateEyeLayer(eye.id,{height:Math.max(1,Math.min(50,Number(event.target.value)||1))})}/></label><label>Rotation (°)<input type="number" min="-180" max="180" value={eye.rotation} onChange={event=>updateEyeLayer(eye.id,{rotation:Math.max(-180,Math.min(180,Number(event.target.value)||0))})}/></label><label>Style<select className="motion-select" value={eye.style} onChange={event=>updateEyeLayer(eye.id,{style:event.target.value as EyeStyle})}><option value="round">Round · white + pupil</option><option value="oval">Oval</option><option value="dot">Dot</option></select></label></div></div>)}</div><div className="eye-editor"><div className="section-label">BLINK & LOOK DIRECTION</div><label className="character-flip-control"><input type="checkbox" checked={selectedCharacterLayer.blink?.enabled ?? true} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{blink:{enabled:event.target.checked,intervalMinSeconds:selectedCharacterLayer.blink?.intervalMinSeconds ?? 2.5,intervalMaxSeconds:selectedCharacterLayer.blink?.intervalMaxSeconds ?? 5,durationSeconds:selectedCharacterLayer.blink?.durationSeconds ?? 0.12}})}/> Automatic random blinking</label><div className="character-number-grid"><label>Min interval (s)<input type="number" min="0.5" step="0.1" value={selectedCharacterLayer.blink?.intervalMinSeconds ?? 2.5} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{blink:{enabled:selectedCharacterLayer.blink?.enabled ?? true,intervalMinSeconds:Math.max(0.5,Number(event.target.value)||0.5),intervalMaxSeconds:selectedCharacterLayer.blink?.intervalMaxSeconds ?? 5,durationSeconds:selectedCharacterLayer.blink?.durationSeconds ?? 0.12}})}/></label><label>Max interval (s)<input type="number" min="0.5" step="0.1" value={selectedCharacterLayer.blink?.intervalMaxSeconds ?? 5} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{blink:{enabled:selectedCharacterLayer.blink?.enabled ?? true,intervalMinSeconds:selectedCharacterLayer.blink?.intervalMinSeconds ?? 2.5,intervalMaxSeconds:Math.max(selectedCharacterLayer.blink?.intervalMinSeconds ?? 2.5,Number(event.target.value)||0.5),durationSeconds:selectedCharacterLayer.blink?.durationSeconds ?? 0.12}})}/></label><label>Blink duration (s)<input type="number" min="0.05" max="1" step="0.01" value={selectedCharacterLayer.blink?.durationSeconds ?? 0.12} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{blink:{enabled:selectedCharacterLayer.blink?.enabled ?? true,intervalMinSeconds:selectedCharacterLayer.blink?.intervalMinSeconds ?? 2.5,intervalMaxSeconds:selectedCharacterLayer.blink?.intervalMaxSeconds ?? 5,durationSeconds:Math.max(0.05,Math.min(1,Number(event.target.value)||0.05))}})}/></label></div><div className="look-keyframe-editor"><label>Direction<select className="motion-select" value={lookDirectionInput} onChange={event=>setLookDirectionInput(event.target.value as LookDirection)}><option value="left">Left</option><option value="right">Right</option><option value="up">Up</option><option value="down">Down</option><option value="center">Center</option></select></label><label>At scene time (s)<input type="number" min="0" max={current?.duration ?? 30} step="0.1" value={lookTimeInput} onChange={event=>setLookTimeInput(event.target.value)}/></label><button type="button" className="sync-apply" onClick={addLookKeyframe}>＋ Add timed look</button><small>Preview at {sceneLocalTime.toFixed(2)}s · currently looking {selectedLook}</small>{(selectedCharacterLayer.lookKeyframes ?? []).map(item=><div className="look-record" key={item.id}><span>{item.time.toFixed(2)}s · {item.direction}</span><button type="button" onClick={()=>updateCharacterLayer(selectedCharacterLayer.id,{lookKeyframes:(selectedCharacterLayer.lookKeyframes ?? []).filter(record=>record.id!==item.id)})}>Remove</button></div>)}</div></div><button type="button" className="delete-scene character-remove-layer" onClick={()=>{setScenes(existing=>existing.map(scene=>scene.id===active?{...scene,characterLayers:(scene.characterLayers??[]).filter(layer=>layer.id!==selectedCharacterLayer.id)}:scene));setSelectedCharacterLayerId('')}}>Remove selected layer</button>
           </div>}
-          <p className="character-prompt-note">Stage 1 only · No eyes, bones, mesh deformation or keyframes yet</p>
+          <p className="character-prompt-note">Stage 2 · Eyes are independent 2D overlays; no bones, skinning, mesh deformation or character keyframes</p>
         </div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
         {audioTrack && <audio ref={audioRef} src={audioTrack.url} onTimeUpdate={()=>syncToAudioTime()} onSeeking={()=>syncToAudioTime()} onSeeked={()=>syncToAudioTime()} onEnded={()=>{setPlaying(false);syncToAudioTime(audioTrack.duration)}} preload="metadata"/>}
