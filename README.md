@@ -101,7 +101,7 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Transparent PNGs are imported through the dedicated Character Layers workspace and stored as original PNG files in the existing IndexedDB `images` object store, tagged with `kind: "character"`.
 - The importer does not draw the image to a canvas, flatten transparency, or convert it to JPEG. The original PNG blob is retained.
 - A scene can keep its existing background image and add one or more character layers above it.
-- Each character layer has normalized X/Y position, scale, rotation, and horizontal flip. Drag it directly in the preview or edit numeric fields in the inspector.
+- Each character layer has normalized X/Y position, scale, rotation, and horizontal flip. New character layers start at **150% scale** (a larger starting size); adjust the Scale (%) field or drag the layer to reposition it. Existing saved layers keep their previously saved scale.
 - Character layer data is stored as an optional `characterLayers` array on each scene. Older saved projects without this field continue to load; existing scene background images and clips remain unchanged.
 - Character assets are kept separate from ordinary background images during AI image-to-beat matching.
 - **Status:** deployed to production. A real transparent PNG and mobile interaction test are still required before calling the workflow end-to-end validated.
@@ -122,7 +122,7 @@ Each character layer uses these fields:
 
 - `id`, `assetId`: stable layer identity and reference to the imported transparent character PNG asset.
 - `x`, `y`: layer centre in scene-preview percentages (0–100).
-- `scale`: percentage, where 100 is the imported display size.
+- `scale`: percentage of the base display size (100 is the original default display size). New character layers initialize at 150%; existing project values are preserved.
 - `rotation`: degrees; `flipX`: horizontal mirror flag.
 - `eyeLayers`: array of independently placed eye records, each with `id`, local `x`/`y` percentages, `width`/`height` percentages, `rotation` degrees and `style` (`round`, `oval` or `dot`). Coordinates are relative to the character so eyes follow its transform.
 - `eyeSpacing`: default spacing hint for eye placement, in local character percentage units.
