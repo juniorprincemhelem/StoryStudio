@@ -2,7 +2,27 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
-type CharacterLayer = { id: string; assetId: string; x: number; y: number; scale: number; rotation: number; flipX: boolean }
+type EyeStyle = 'round' | 'oval' | 'dot'
+type LookDirection = 'left' | 'right' | 'up' | 'down' | 'center'
+type Easing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out'
+type CharacterEyeLayer = { id: string; x: number; y: number; width: number; height: number; rotation: number; style: EyeStyle }
+type CharacterLookKeyframe = { id: string; time: number; direction: LookDirection }
+type CharacterTransformKeyframe = { id: string; time: number; x: number; y: number; scale: number; rotation: number; easing: Easing }
+type CharacterBlinkSettings = { enabled: boolean; intervalMinSeconds: number; intervalMaxSeconds: number; durationSeconds: number }
+type CharacterLayer = {
+  id: string
+  assetId: string
+  x: number
+  y: number
+  scale: number
+  rotation: number
+  flipX: boolean
+  eyeLayers?: CharacterEyeLayer[]
+  eyeSpacing?: number
+  blink?: CharacterBlinkSettings
+  lookKeyframes?: CharacterLookKeyframe[]
+  keyframes?: CharacterTransformKeyframe[]
+}
 type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string; characterLayers?: CharacterLayer[]; transitionIn?: 'cut' | 'dissolve' | 'fade'; motion?: MotionPreset; motionAmount?: number; shotFraming?: string; shotMotion?: string; assetStrategy?: 'reuse' | 'new-image' }
 type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number; framing?: string; motion?: string; assetStrategy?: 'reuse' | 'new-image'; parentIndex?: number }
 type AssetMatch = { assetId: string; assetName: string; beatIndex: number; reason: string }
@@ -10,7 +30,7 @@ type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
   | { type: 'update_scene_note'; sceneId: number; note: string }
-type SavedProject = { scenes: Scene[]; active: number; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
+type SavedProject = { characterRigSchemaVersion?: 1; scenes: Scene[]; active: number; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
 const PROJECT_STORAGE_KEY = 'story-studio-project-v1'
 function loadSavedProject(): SavedProject | null {
   try {
@@ -72,7 +92,7 @@ function App() {
   const selectedCharacterLayer = currentCharacterLayers.find(layer => layer.id === selectedCharacterLayerId)
   useEffect(()=>{
     try {
-      const saved: SavedProject = { scenes, active, project, scriptText, syncPlan, syncSummary }
+      const saved: SavedProject = { characterRigSchemaVersion: 1, scenes, active, project, scriptText, syncPlan, syncSummary }
       localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(saved))
     } catch (error) {
       console.error('Could not save StoryStudio project:', error)
@@ -283,7 +303,7 @@ function App() {
   function addCharacterLayer() {
     const asset = assets.find(item => item.id === selectedCharacterAssetId && item.kind === 'character')
     if (!asset) { setAssistantReply('Import or select a character PNG first.'); return }
-    const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: asset.id, x: 50, y: 52, scale: 100, rotation: 0, flipX: false }
+    const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: asset.id, x: 50, y: 52, scale: 100, rotation: 0, flipX: false, eyeLayers: [], eyeSpacing: 12, blink: { enabled: true, intervalMinSeconds: 2.5, intervalMaxSeconds: 5, durationSeconds: 0.12 }, lookKeyframes: [], keyframes: [] }
     setScenes(existing => existing.map(scene => scene.id === active ? { ...scene, characterLayers: [...(scene.characterLayers ?? []), layer] } : scene))
     setSelectedCharacterLayerId(layer.id)
     setAssistantReply(`${asset.name} added to Scene ${scenes.findIndex(scene => scene.id === active) + 1}.`)
@@ -292,7 +312,7 @@ function App() {
     const asset = assets.find(item => item.id === id)
     if (asset?.kind === 'character') {
       setSelectedCharacterAssetId(id)
-      const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: id, x: 50, y: 52, scale: 100, rotation: 0, flipX: false }
+      const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: id, x: 50, y: 52, scale: 100, rotation: 0, flipX: false, eyeLayers: [], eyeSpacing: 12, blink: { enabled: true, intervalMinSeconds: 2.5, intervalMaxSeconds: 5, durationSeconds: 0.12 }, lookKeyframes: [], keyframes: [] }
       setScenes(existing => existing.map(scene => scene.id === active ? { ...scene, characterLayers: [...(scene.characterLayers ?? []), layer] } : scene))
       setSelectedCharacterLayerId(layer.id)
       setAssistantReply(`${asset.name} added as a character layer.`)
