@@ -367,7 +367,7 @@ function App() {
   function beginEyeDrag(event: React.PointerEvent<HTMLDivElement>, layerId: string, eye: CharacterEyeLayer, stage: HTMLDivElement) {
     event.preventDefault(); event.stopPropagation()
     const rect = stage.getBoundingClientRect()
-    eyeDragRef.current = { layerId, eyeId: eye.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: eye.x, originY: eye.y, width: rect.width * 0.28, height: rect.height }
+    eyeDragRef.current = { layerId, eyeId: eye.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: eye.x, originY: eye.y, width: rect.width * 0.28 * ((currentCharacterLayers.find(layer => layer.id === layerId)?.scale ?? 100) / 100), height: rect.height }
     event.currentTarget.setPointerCapture(event.pointerId)
     setSelectedCharacterLayerId(layerId)
   }
