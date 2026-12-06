@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import CharacterCutout from './CharacterCutout'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
-type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string; transitionIn?: 'cut' | 'dissolve' | 'fade'; motion?: MotionPreset; motionAmount?: number; shotFraming?: string; shotMotion?: string; assetStrategy?: 'reuse' | 'new-image' }
+type CharacterLayer = { id: string; assetId: string; x: number; y: number; scale: number; rotation: number; flipX: boolean }
+type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string; characterLayers?: CharacterLayer[]; transitionIn?: 'cut' | 'dissolve' | 'fade'; motion?: MotionPreset; motionAmount?: number; shotFraming?: string; shotMotion?: string; assetStrategy?: 'reuse' | 'new-image' }
 type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number; framing?: string; motion?: string; assetStrategy?: 'reuse' | 'new-image'; parentIndex?: number }
 type AssetMatch = { assetId: string; assetName: string; beatIndex: number; reason: string }
 type EditAction =
@@ -33,7 +33,7 @@ function App() {
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
   const [playing, setPlaying] = useState(false)
   const [playbackTime, setPlaybackTime] = useState(0)
-  const [assets, setAssets] = useState<{id:string; name:string; url:string; type:string}[]>([])
+  const [assets, setAssets] = useState<{id:string; name:string; url:string; type:string; kind?:'character'}[]>([])
   const [mediaView, setMediaView] = useState<'grid'|'list'>('grid')
   const [mediaSearch, setMediaSearch] = useState('')
   const [audioTrack, setAudioTrack] = useState<{name:string; url:string; duration:number; peaks:number[]} | null>(null)
@@ -51,21 +51,25 @@ function App() {
   const audioRef = useRef<HTMLAudioElement>(null)
   const visualTrackRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState('Scenes')
-  const [rigAssetId, setRigAssetId] = useState('')
+  const [selectedCharacterAssetId, setSelectedCharacterAssetId] = useState('')
+  const [selectedCharacterLayerId, setSelectedCharacterLayerId] = useState('')
   const [characterDescription, setCharacterDescription] = useState('')
   const [characterStyle, setCharacterStyle] = useState('')
   const [characterPrompt, setCharacterPrompt] = useState<{backgroundHex:string;reason:string;avoidColors:string[];prompt:string}|null>(null)
   const [characterPromptBusy, setCharacterPromptBusy] = useState(false)
   const [characterPromptError, setCharacterPromptError] = useState('')
-  const [rigAngles, setRigAngles] = useState({ head: 0, leftArm: 0, rightArm: 0, leftLeg: 0, rightLeg: 0 })
   const [zoom, setZoom] = useState(100)
   const [assistantInput, setAssistantInput] = useState('')
   const [assistantReply, setAssistantReply] = useState('')
   const [assistantBusy, setAssistantBusy] = useState(false)
   const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+  const characterInputRef = useRef<HTMLInputElement>(null)
+  const characterDragRef = useRef<{layerId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number}|null>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
   const currentImage = assets.find(asset => asset.id === current?.image)
+  const currentCharacterLayers = (current?.characterLayers ?? []).map(layer => ({ ...layer, asset: assets.find(asset => asset.id === layer.assetId) })).filter(layer => layer.asset?.kind === 'character' || layer.asset?.type === 'image/png')
+  const selectedCharacterLayer = currentCharacterLayers.find(layer => layer.id === selectedCharacterLayerId)
   useEffect(()=>{
     try {
       const saved: SavedProject = { scenes, active, project, scriptText, syncPlan, syncSummary }
@@ -215,7 +219,7 @@ function App() {
           request.onerror=()=>reject(request.error)
         })
         if(cancelled)return
-        setAssets(saved.filter(item=>item.blob instanceof Blob).map(item=>({id:item.id,name:item.name,url:URL.createObjectURL(item.blob),type:item.type || item.blob.type})))
+        setAssets(saved.filter(item=>item.blob instanceof Blob).map(item=>({id:item.id,name:item.name,url:URL.createObjectURL(item.blob),type:item.type || item.blob.type,kind:item.kind === 'character' ? 'character' as const : undefined})))
       } catch(error) { console.error('Could not restore media library:',error) }
       finally { db?.close() }
     }
@@ -248,25 +252,69 @@ function App() {
     const audio=selected.find(file=>file.type.startsWith('audio/'))
     if(audio)void analyseAudio(audio).catch(error=>{setAudioStatus(error instanceof Error?error.message:'Could not save narration');setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.')})
   }
-  async function saveCutoutAsset(blob: Blob, filename: string) {
-    const db = await openMediaDatabase()
+  async function importCharacterFiles(files: FileList | null) {
+    if (!files?.length) return
+    const pngs = Array.from(files).filter(file => file.type === 'image/png' || file.name.toLowerCase().endsWith('.png'))
+    if (!pngs.length) { setAssistantReply('Please choose a transparent PNG character image.'); return }
+    let db: IDBDatabase | undefined
     try {
-      const id = 'cutout-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
-      const file = new File([blob], filename, { type: 'image/png' })
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('images', 'readwrite')
-        tx.objectStore('images').put({ id, blob: file, name: filename, type: 'image/png' }, id)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error || new Error('Cutout could not be saved.'))
-        tx.onabort = () => reject(tx.error || new Error('Cutout save was interrupted.'))
-      })
-      setAssets(existing => [...existing, { id, name: filename, url: URL.createObjectURL(file), type: 'image/png' }])
-      setAssistantReply('Transparent character cutout saved as a new media asset. Your original image is unchanged.')
-    } finally { db.close() }
+      db = await openMediaDatabase()
+      const imported = await Promise.all(pngs.map(async (file, index) => {
+        const id = 'character-' + Date.now() + '-' + index + '-' + Math.random().toString(36).slice(2, 8)
+        const png = file.type === 'image/png' ? file : new File([file], file.name, { type: 'image/png' })
+        await new Promise<void>((resolve, reject) => {
+          const tx = db!.transaction('images', 'readwrite')
+          tx.objectStore('images').put({ id, blob: png, name: file.name, type: 'image/png', kind: 'character' }, id)
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(tx.error || new Error('Character PNG could not be saved.'))
+          tx.onabort = () => reject(tx.error || new Error('Character PNG import was interrupted.'))
+        })
+        return { id, name: file.name, url: URL.createObjectURL(png), type: 'image/png', kind: 'character' as const }
+      }))
+      setAssets(existing => [...existing, ...imported])
+      setSelectedCharacterAssetId(imported[0]?.id ?? '')
+      setAssistantReply(`${imported.length} character PNG${imported.length === 1 ? '' : 's'} imported. Original PNG bytes and transparency are preserved.`)
+    } catch (error) { setAssistantReply(error instanceof Error ? error.message : 'Could not import character PNG.') }
+    finally { db?.close(); if (characterInputRef.current) characterInputRef.current.value = '' }
+  }
+  function updateCharacterLayer(layerId: string, patch: Partial<CharacterLayer>) {
+    setScenes(existing => existing.map(scene => scene.id === active ? { ...scene, characterLayers: (scene.characterLayers ?? []).map(layer => layer.id === layerId ? { ...layer, ...patch } : layer) } : scene))
+  }
+  function addCharacterLayer() {
+    const asset = assets.find(item => item.id === selectedCharacterAssetId && item.kind === 'character')
+    if (!asset) { setAssistantReply('Import or select a character PNG first.'); return }
+    const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: asset.id, x: 50, y: 52, scale: 100, rotation: 0, flipX: false }
+    setScenes(existing => existing.map(scene => scene.id === active ? { ...scene, characterLayers: [...(scene.characterLayers ?? []), layer] } : scene))
+    setSelectedCharacterLayerId(layer.id)
+    setAssistantReply(`${asset.name} added to Scene ${scenes.findIndex(scene => scene.id === active) + 1}.`)
   }
   function assignImageToScene(id:string) {
+    const asset = assets.find(item => item.id === id)
+    if (asset?.kind === 'character') {
+      setSelectedCharacterAssetId(id)
+      const layer: CharacterLayer = { id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), assetId: id, x: 50, y: 52, scale: 100, rotation: 0, flipX: false }
+      setScenes(existing => existing.map(scene => scene.id === active ? { ...scene, characterLayers: [...(scene.characterLayers ?? []), layer] } : scene))
+      setSelectedCharacterLayerId(layer.id)
+      setAssistantReply(`${asset.name} added as a character layer.`)
+      return
+    }
     setScenes(existing=>existing.map(scene=>scene.id===active?{...scene,image:id}:scene))
-    setAssistantReply('Image assigned to the selected scene.')
+    setAssistantReply('Image assigned as the scene background.')
+  }
+  function beginCharacterDrag(event: React.PointerEvent<HTMLImageElement>, layer: CharacterLayer, stage: HTMLDivElement) {
+    event.preventDefault(); event.stopPropagation()
+    const rect = stage.getBoundingClientRect()
+    characterDragRef.current = { layerId: layer.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: layer.x, originY: layer.y, width: rect.width, height: rect.height }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setSelectedCharacterLayerId(layer.id)
+  }
+  function moveCharacterDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = characterDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    updateCharacterLayer(drag.layerId, { x: Math.max(0, Math.min(100, drag.originX + (event.clientX - drag.startX) / drag.width * 100)), y: Math.max(0, Math.min(100, drag.originY + (event.clientY - drag.startY) / drag.height * 100)) })
+  }
+  function endCharacterDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (characterDragRef.current?.pointerId === event.pointerId) characterDragRef.current = null
   }
   async function deleteMedia(id:string) {
     const item=assets.find(asset=>asset.id===id)
@@ -283,7 +331,7 @@ function App() {
       db.close()
       URL.revokeObjectURL(item.url)
       setAssets(existing=>existing.filter(asset=>asset.id!==id))
-      setScenes(existing=>existing.map(scene=>scene.image===id?{...scene,image:undefined}:scene))
+      setScenes(existing=>existing.map(scene=>({...scene,image:scene.image===id?undefined:scene.image,characterLayers:(scene.characterLayers ?? []).filter(layer=>layer.assetId!==id)})))
       setAssistantReply('Media deleted from the library.')
     } catch(error) { setAssistantReply(error instanceof Error?error.message:'Could not delete media.') }
   }
@@ -301,7 +349,7 @@ function App() {
       db.close()
       assets.forEach(item=>URL.revokeObjectURL(item.url))
       setAssets([])
-      setScenes(existing=>existing.map(scene=>({...scene,image:undefined})))
+      setScenes(existing=>existing.map(scene=>({...scene,image:undefined,characterLayers:[]})))
       setAssistantReply('All media deleted from the library.')
     } catch(error) { setAssistantReply(error instanceof Error?error.message:'Could not clear media library.') }
   }
@@ -359,7 +407,7 @@ function App() {
     return {id:asset.id,name:asset.name,mimeType:'image/jpeg',data:canvas.toDataURL('image/jpeg',0.72).split(',')[1]}
   }
   async function matchFlowImages() {
-    const imageAssets=assets.filter(asset=>asset.type.startsWith('image/'))
+    const imageAssets=assets.filter(asset=>asset.type.startsWith('image/') && asset.kind !== 'character')
     if(!syncPlan.length || !imageAssets.length || matchBusy) return
     setMatchBusy(true)
     setAssistantReply('')
@@ -576,8 +624,9 @@ function App() {
         <div className="editor-toolbar"><div className="breadcrumbs">Projects <span>/</span> <strong>{project || 'Untitled story'}</strong></div><div className="toolbar-right"><span className="ratio-pill">16:9 <ChevronDown size={12}/></span><span className="quality-pill">1080p</span><button className="icon-btn"><MoreHorizontal size={18}/></button></div></div>
         <div className="canvas-wrap">
           <div className="canvas-topline"><div><span className="live-dot"/> PREVIEW <span className="muted">· Scene {scenes.findIndex(s=>s.id===active)+1} of {scenes.length}</span></div><button className="icon-btn"><MonitorPlay size={16}/></button></div>
-          <div className="preview-stage" style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`}}>
-            {currentImage ? <img key={`${current?.id}-${current?.transitionIn}`} className={`preview-motion transition-${current?.transitionIn || 'cut'}${current?.motion && current.motion!=='none' ? ` motion-${current.motion}` : ''}`} style={{'--motion-duration': `${current?.duration || 5}s`, '--motion-amount': `${current?.motionAmount ?? 12}%`, animationPlayState: playing ? 'running' : 'paused'} as React.CSSProperties} src={currentImage.url} alt={current?.title}/> : <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import an image to bring this scene to life</span></div>}
+          <div className="preview-stage" onPointerMove={moveCharacterDrag} onPointerUp={endCharacterDrag} onPointerCancel={endCharacterDrag} style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`}}>
+            {currentImage ? <img key={`${current?.id}-${current?.transitionIn}`} className={`preview-motion transition-${current?.transitionIn || 'cut'}${current?.motion && current.motion!=='none' ? ` motion-${current.motion}` : ''}`} style={{'--motion-duration': `${current?.duration || 5}s`, '--motion-amount': `${current?.motionAmount ?? 12}%`, animationPlayState: playing ? 'running' : 'paused'} as React.CSSProperties} src={currentImage.url} alt={current?.title}/> : (!currentCharacterLayers.length ? <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import a background or add a character PNG</span></div> : null)}
+            {currentCharacterLayers.map(({id,assetId,x,y,scale,rotation,flipX,asset}) => asset?.url ? <img key={id} src={asset.url} alt={asset.name} draggable={false} onPointerDown={event=>beginCharacterDrag(event,{id,assetId,x,y,scale,rotation,flipX},event.currentTarget.parentElement as HTMLDivElement)} className={`character-layer-preview${selectedCharacterLayerId===id ? ' selected-character-layer' : ''}`} style={{left:`${x}%`,top:`${y}%`,width:`${28*scale/100}%`,transform:`translate(-50%,-50%) rotate(${rotation}deg) scaleX(${flipX?-1:1})`}}/> : null)}
             <div className="preview-label">SCENE {String(scenes.findIndex(s=>s.id===active)+1).padStart(2,'0')}</div>
           </div>
           <div className="playback-controls"><div className="transport"><button className="transport-btn" onClick={()=>setActive(scenes[Math.max(0,scenes.findIndex(s=>s.id===active)-1)]?.id ?? active)}>‹</button><button className="play-btn" type="button" aria-label={playing ? 'Pause narration' : 'Play narration'} title={playing ? 'Pause' : 'Play'} onClick={async()=>{const audio=audioRef.current;if(playing){audio?.pause();setPlaying(false);return}if(audio){try{await audio.play();setPlaying(true)}catch{setPlaying(false);setAssistantReply('Could not play the narration. Try importing the audio again.')}}else{setPlaying(true)}}}>{playing ? <Pause size={16} fill="currentColor"/> : <Play size={16} fill="currentColor"/>}</button><button className="transport-btn" onClick={()=>setActive(scenes[Math.min(scenes.length-1,scenes.findIndex(s=>s.id===active)+1)]?.id ?? active)}>›</button></div><span className="timecode">{time(audioTrack ? playbackTime : scenes.slice(0,scenes.findIndex(s=>s.id===active)).reduce((n,s)=>n+s.duration,0))} <span>/</span> {time(total)}</span>{audioTrack && <input className="audio-scrubber" aria-label="Seek narration" type="range" min="0" max={audioTrack.duration} step="0.05" value={Math.min(playbackTime,audioTrack.duration)} onChange={e=>{const next=Number(e.target.value);if(audioRef.current)audioRef.current.currentTime=next;syncToAudioTime(next)}}/>}<div className="playback-tools"><button className="icon-btn"><Volume2 size={16}/></button><button className="icon-btn"><Settings2 size={16}/></button></div></div>
@@ -591,7 +640,7 @@ function App() {
       </section>
       <aside className="right-panel">
         <div className="inspector-title"><span>INSPECTOR</span><Settings2 size={16}/></div>
-        <div className="inspector-tabs">{['Scenes','Media','Audio','Character','Cutout','Rig'].map(t=><button key={t} className={tab===t?'tab active-tab':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
+        <div className="inspector-tabs">{['Scenes','Media','Audio','Character','Layers'].map(t=><button key={t} className={tab===t?'tab active-tab':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
         {tab==='Scenes' && current && <div className="inspector-content"><div className="section-label">SCENE DETAILS</div><div className="field"><label>Scene title</label><input value={current.title} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,title:e.target.value}:x))}/></div><div className="field"><label>Duration <span>{current.duration}s</span></label><input type="range" min="1" max="30" value={current.duration} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,duration:Number(e.target.value)}:x))}/></div><div className="field"><label>Scene direction</label><textarea value={current.note} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,note:e.target.value}:x))}/></div><div className="section-label">TRANSITION</div><div className="field"><label>Entrance effect</label><select className="motion-select" value={current.transitionIn || "cut"} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,transitionIn:e.target.value as Scene["transitionIn"]}:x))}><option value="cut">Hard cut</option><option value="dissolve">Crossfade-style dissolve</option><option value="fade">Fade in</option></select></div><div className="section-label motion-label">MOTION & ANIMATION <span className="motion-live">LIVE</span></div><div className="field"><label>Camera movement</label><select className="motion-select" value={current.motion || 'none'} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,motion:e.target.value as MotionPreset}:x))}><option value="none">No movement</option><option value="zoom-in">Slow zoom in</option><option value="zoom-out">Slow zoom out</option><option value="pan-left">Pan left</option><option value="pan-right">Pan right</option><option value="float">Cinematic drift</option></select></div><div className="field"><label>Movement strength <span>{current.motionAmount ?? 12}%</span></label><input type="range" min="4" max="24" value={current.motionAmount ?? 12} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,motionAmount:Number(e.target.value)}:x))}/></div><div className="motion-card"><WandSparkles size={17}/><div><strong>Scene motion preview</strong><p>{current.motion && current.motion!=='none' ? 'Press Play above to preview this camera movement.' : 'Choose a camera movement to animate this scene image.'}</p></div></div><button className="delete-scene" onClick={()=>{if(scenes.length>1){const next=scenes.filter(s=>s.id!==active);setScenes(next);setActive(next[0].id)}}}>Remove scene</button></div>}
         {tab==='Media' && <div className="inspector-content media-library"><div className="media-library-head"><div className="section-label">MEDIA LIBRARY <span className="media-count">{assets.length} items</span></div><div className="media-head-actions">{assets.length>0 && <button className="clear-media-button" onClick={deleteAllMedia} title="Delete all media"><Trash2 size={13}/> Clear all</button>}<div className="media-view-toggle"><button className={mediaView==='grid'?'selected':''} onClick={()=>setMediaView('grid')} aria-label="Grid view" title="Grid view"><Images size={14}/></button><button className={mediaView==='list'?'selected':''} onClick={()=>setMediaView('list')} aria-label="List view" title="List view"><Layers3 size={14}/></button></div></div></div><label className="media-search"><Search size={14}/><input value={mediaSearch} onChange={e=>setMediaSearch(e.target.value)} placeholder="Find media…"/></label><button className="upload-zone compact-upload" onClick={()=>inputRef.current?.click()}><Upload size={18}/><strong>Import media</strong><span>Images, audio and video</span></button><div className={mediaView==='grid'?'asset-grid':'asset-list'}>{assets.filter(a=>a.name.toLowerCase().includes(mediaSearch.toLowerCase())).map(a=><div className={mediaView==='grid'?'asset-tile-wrap':'asset-row-wrap'} key={a.id}><button className={mediaView==='grid'?'asset-tile':'asset asset-button'} onClick={()=>assignImageToScene(a.id)} title={`Assign ${a.name} to selected scene`}>{a.type.startsWith('image/')?<img src={a.url} alt={a.name}/>:<div className="asset-video-icon"><Film size={20}/></div>}<span>{a.name}</span></button><button className="delete-media-button" onClick={()=>void deleteMedia(a.id)} aria-label={`Delete ${a.name}`} title="Delete this file"><Trash2 size={12}/></button></div>)}</div>{assets.length===0 && <p className="media-empty">Your imported media will appear here.</p>}</div>}
         {tab==='Audio' && <div className="inspector-content">
@@ -623,28 +672,27 @@ function App() {
           {characterPromptError && <p className="character-prompt-error" role="alert">{characterPromptError}</p>}
           {characterPrompt && <div className="character-prompt-result"><div className="character-color-row"><span className="character-color-swatch" style={{background:characterPrompt.backgroundHex}}/><div><strong>{characterPrompt.backgroundHex}</strong><small>Suggested flat background</small></div></div><p>{characterPrompt.reason}</p><small className="character-avoid">Colors to avoid: {characterPrompt.avoidColors.join(', ')}</small><textarea className="character-prompt-output" readOnly value={characterPrompt.prompt}/><button className="sync-apply" onClick={()=>{void navigator.clipboard.writeText(characterPrompt.prompt)}}>Copy image prompt</button><small className="character-prompt-note">Suggestion only · Your project and media are unchanged</small></div>}
         </div>}
-        {tab==='Cutout' && <CharacterCutout assets={assets} onSave={saveCutoutAsset}/>}
-        {tab==='Rig' && <div className="inspector-content rig-workspace">
-          <div className="section-label">2D CHARACTER RIG</div>
-          <p className="rig-intro">Prepare a character puppet. Choose a character image, then adjust the guide joints to plan a pose.</p>
-          <div className="field"><label>Character artwork</label><select className="motion-select" value={rigAssetId} onChange={e=>setRigAssetId(e.target.value)}><option value="">Choose an imported image…</option>{assets.filter(a=>a.type.startsWith('image/')).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
-          <div className="rig-stage">
-            {assets.find(a=>a.id===rigAssetId)?.url ? <img src={assets.find(a=>a.id===rigAssetId)?.url} alt="Selected character artwork"/> : <div className="rig-empty"><Images size={25}/><span>Select a character image</span></div>}
-            <svg viewBox="0 0 300 360" role="img" aria-label="Illustrative 2D puppet skeleton guide" className="rig-skeleton">
-              <g fill="none" stroke="#b9a8ff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" opacity=".92">
-                <path d="M150 76 L150 166 L150 218"/>
-                <path d="M150 112 L102 145 L82 194" transform={`rotate(${rigAngles.leftArm} 150 112)`}/>
-                <path d="M150 112 L198 145 L218 194" transform={`rotate(${rigAngles.rightArm} 150 112)`}/>
-                <path d="M150 218 L119 275 L110 330" transform={`rotate(${rigAngles.leftLeg} 150 218)`}/>
-                <path d="M150 218 L181 275 L190 330" transform={`rotate(${rigAngles.rightLeg} 150 218)`}/>
-                <path d="M150 76 L150 40" transform={`rotate(${rigAngles.head} 150 76)`}/>
-              </g>
-              <g fill="#171326" stroke="#d7ccff" strokeWidth="2"><circle cx="150" cy="40" r="13"/><circle cx="150" cy="76" r="6"/><circle cx="150" cy="112" r="6"/><circle cx="102" cy="145" r="5"/><circle cx="198" cy="145" r="5"/><circle cx="150" cy="166" r="5"/><circle cx="150" cy="218" r="6"/><circle cx="119" cy="275" r="5"/><circle cx="181" cy="275" r="5"/></g>
-            </svg>
+        {tab==='Layers' && <div className="inspector-content character-layers-workspace">
+          <div className="section-label">CHARACTER LAYERS · STAGE 1</div>
+          <p className="rig-intro">Import a ready transparent PNG, add it over the selected scene background, then drag it in the preview or fine-tune its transforms below. PNG transparency is preserved.</p>
+          <button type="button" className="upload-zone character-upload" onClick={()=>characterInputRef.current?.click()}><Upload size={20}/><strong>Import transparent PNG</strong><span>Original PNG stored in this browser · no JPEG conversion</span></button>
+          <input ref={characterInputRef} type="file" accept="image/png,.png" multiple hidden onChange={event=>void importCharacterFiles(event.target.files)}/>
+          <div className="field"><label>Character asset</label><select className="motion-select" value={selectedCharacterAssetId} onChange={event=>setSelectedCharacterAssetId(event.target.value)}><option value="">Choose an imported character…</option>{assets.filter(asset=>asset.kind==='character').map(asset=><option key={asset.id} value={asset.id}>{asset.name}</option>)}</select></div>
+          <button type="button" className="sync-apply" disabled={!assets.some(asset=>asset.id===selectedCharacterAssetId&&asset.kind==='character')} onClick={addCharacterLayer}><Plus size={14}/> Add character to this scene</button>
+          <div className="character-layer-list"><div className="section-label">THIS SCENE · {(current?.characterLayers ?? []).length} LAYERS</div>
+            {(current?.characterLayers ?? []).map(layer=>{const asset=assets.find(item=>item.id===layer.assetId);return <button type="button" key={layer.id} className={`character-layer-row${selectedCharacterLayerId===layer.id?' active':''}`} onClick={()=>setSelectedCharacterLayerId(layer.id)}><span className="character-layer-thumb">{asset?.url&&<img src={asset.url} alt=""/>}</span><span><strong>{asset?.name || 'Missing character asset'}</strong><small>Layer · {Math.round(layer.x)}%, {Math.round(layer.y)}%</small></span></button>})}
           </div>
-          <div className="rig-note"><strong>Rig guide · 6 controls</strong><span>This is the first rigging layer: a pose guide over your artwork. Mesh deformation and independent cutout layers come next.</span></div>
-          {([{key:'head',label:'Head turn'},{key:'leftArm',label:'Left arm'},{key:'rightArm',label:'Right arm'},{key:'leftLeg',label:'Left leg'},{key:'rightLeg',label:'Right leg'}] as const).map(item=><div className="field rig-control" key={item.key}><label>{item.label}<span>{rigAngles[item.key]}°</span></label><input type="range" min="-90" max="90" value={rigAngles[item.key]} onChange={e=>setRigAngles(v=>({...v,[item.key]:Number(e.target.value)}))}/></div>)}
-          <button className="rig-reset" onClick={()=>setRigAngles({head:0,leftArm:0,rightArm:0,leftLeg:0,rightLeg:0})}>Reset pose</button>
+          {selectedCharacterLayer && <div className="character-transform-panel"><div className="section-label">TRANSFORM · SELECTED LAYER</div>
+            <div className="character-number-grid">
+              <label>X position (%)<input type="number" min="0" max="100" step="1" value={Math.round(selectedCharacterLayer.x)} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{x:Math.max(0,Math.min(100,Number(event.target.value)||0))})}/></label>
+              <label>Y position (%)<input type="number" min="0" max="100" step="1" value={Math.round(selectedCharacterLayer.y)} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{y:Math.max(0,Math.min(100,Number(event.target.value)||0))})}/></label>
+              <label>Scale (%)<input type="number" min="10" max="300" step="1" value={Math.round(selectedCharacterLayer.scale)} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{scale:Math.max(10,Math.min(300,Number(event.target.value)||10))})}/></label>
+              <label>Rotation (°)<input type="number" min="-180" max="180" step="1" value={Math.round(selectedCharacterLayer.rotation)} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{rotation:Math.max(-180,Math.min(180,Number(event.target.value)||0))})}/></label>
+            </div>
+            <label className="character-flip-control"><input type="checkbox" checked={selectedCharacterLayer.flipX} onChange={event=>updateCharacterLayer(selectedCharacterLayer.id,{flipX:event.target.checked})}/> Flip horizontally</label>
+            <button type="button" className="delete-scene character-remove-layer" onClick={()=>{setScenes(existing=>existing.map(scene=>scene.id===active?{...scene,characterLayers:(scene.characterLayers??[]).filter(layer=>layer.id!==selectedCharacterLayer.id)}:scene));setSelectedCharacterLayerId('')}}>Remove selected layer</button>
+          </div>}
+          <p className="character-prompt-note">Stage 1 only · No eyes, bones, mesh deformation or keyframes yet</p>
         </div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
         {audioTrack && <audio ref={audioRef} src={audioTrack.url} onTimeUpdate={()=>syncToAudioTime()} onSeeking={()=>syncToAudioTime()} onSeeked={()=>syncToAudioTime()} onEnded={()=>{setPlaying(false);syncToAudioTime(audioTrack.duration)}} preload="metadata"/>}
