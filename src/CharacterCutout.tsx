@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Brush, Check, Download, Eraser, Pipette, RefreshCw, ShieldCheck, Upload } from 'lucide-react'
+import type { MouseEvent, PointerEvent } from 'react'
+import './cutout.css'
+import { Brush, Download, Eraser, Pipette, RefreshCw, ShieldCheck, Upload } from 'lucide-react'
 
 type CutoutAsset = { id: string; name: string; url: string; type: string }
 type Props = { assets: CutoutAsset[]; onSave: (blob: Blob, filename: string) => Promise<void> }
@@ -75,7 +77,6 @@ function renderCutout(source: ImageData, mask: Uint8Array, cleanup: number) {
 export default function CharacterCutout({ assets, onSave }: Props) {
   const imageAssets = useMemo(() => assets.filter(asset => asset.type.startsWith('image/')), [assets])
   const [assetId, setAssetId] = useState('')
-  const [sourceImage, setSourceImage] = useState<HTMLImageElement | null>(null)
   const [sourcePixels, setSourcePixels] = useState<ImageData | null>(null)
   const [backgroundHex, setBackgroundHex] = useState('#000000')
   const [hexInput, setHexInput] = useState('#000000')
@@ -90,14 +91,13 @@ export default function CharacterCutout({ assets, onSave }: Props) {
   const [error, setError] = useState('')
   const sourceCanvas = useRef<HTMLCanvasElement>(null)
   const resultCanvas = useRef<HTMLCanvasElement>(null)
-  const imageRef = useRef<HTMLImageElement | null>(null)
   const maskRef = useRef<Uint8Array | null>(null)
   const drawingRef = useRef(false)
 
   useEffect(() => { if (!assetId && imageAssets.length) setAssetId(imageAssets[0].id) }, [assetId, imageAssets])
   useEffect(() => {
     const asset = imageAssets.find(item => item.id === assetId)
-    if (!asset) { setSourceImage(null); setSourcePixels(null); setMask(null); return }
+    if (!asset) { setSourcePixels(null); setMask(null); return }
     let cancelled = false
     const image = new Image()
     image.onload = () => {
@@ -110,8 +110,7 @@ export default function CharacterCutout({ assets, onSave }: Props) {
       try {
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
         const topLeft = { r: pixels.data[0], g: pixels.data[1], b: pixels.data[2] }
-        setSourceImage(image); imageRef.current = image
-        setSourcePixels(pixels)
+                setSourcePixels(pixels)
         setBackgroundHex(toHex(topLeft)); setHexInput(toHex(topLeft))
         setError('')
       } catch { setError('This image cannot be read by the browser. Try a standard PNG or JPG image.') }
@@ -137,7 +136,7 @@ export default function CharacterCutout({ assets, onSave }: Props) {
     canvas.width = pixels.width; canvas.height = pixels.height
     const context = canvas.getContext('2d')
     if (context) context.putImageData(renderCutout(pixels, nextMask, edgeCleanup), 0, 0)
-  }, [sourcePixels, edgeCleanup])
+  }, [sourcePixels])
 
   useEffect(() => {
     if (!sourcePixels) return
@@ -154,7 +153,7 @@ export default function CharacterCutout({ assets, onSave }: Props) {
     if (canvas && context) context.putImageData(renderCutout(sourcePixels, mask, edgeCleanup), 0, 0)
   }, [edgeCleanup, mask, sourcePixels])
 
-  function sampleColor(event: React.MouseEvent<HTMLCanvasElement>) {
+  function sampleColor(event: MouseEvent<HTMLCanvasElement>) {
     if (!sampleMode || !sourcePixels) return
     const rect = event.currentTarget.getBoundingClientRect()
     const x = clamp(Math.floor((event.clientX - rect.left) / rect.width * sourcePixels.width), 0, sourcePixels.width - 1)
@@ -164,7 +163,7 @@ export default function CharacterCutout({ assets, onSave }: Props) {
     setBackgroundHex(hex); setHexInput(hex); setSampleMode(false)
   }
 
-  function paint(event: React.PointerEvent<HTMLCanvasElement>) {
+  function paint(event: PointerEvent<HTMLCanvasElement>) {
     if (!sourcePixels || !maskRef.current) return
     const canvas = event.currentTarget
     const rect = canvas.getBoundingClientRect()
