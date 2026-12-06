@@ -213,7 +213,7 @@ function App() {
       let db: IDBDatabase | undefined
       try {
         db=await openMediaDatabase()
-        const saved:{id:string;blob:Blob;name:string;type:string}[]=await new Promise((resolve,reject)=>{
+        const saved:{id:string;blob:Blob;name:string;type:string;kind?:string}[]=await new Promise((resolve,reject)=>{
           const request=db!.transaction('images','readonly').objectStore('images').getAll()
           request.onsuccess=()=>resolve(request.result || [])
           request.onerror=()=>reject(request.error)
