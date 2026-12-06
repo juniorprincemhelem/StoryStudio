@@ -91,6 +91,16 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - The prompt can be copied. Generating it is a suggestion only: it does not create media or modify the project.
 - Gemini suggestions are not guaranteed to identify every character color correctly; inspect the recommended background before generating artwork.
 
+### Character cutout tool — Stage 1
+- The Cutout tab works on imported image assets and processes pixels locally in the browser; it does not call an AI service.
+- The default background sample is the top-left pixel. The creator can sample any pixel from the original preview or enter a six-digit hex color.
+- A tolerance slider controls how similar a pixel must be to the selected background.
+- The default **Protect enclosed areas** mode uses edge-connected flood fill: matching pixels are removed only when connected to the image boundary, preserving enclosed matching colors such as colored ears. Turning it off removes all matching pixels, including enclosed regions.
+- Original and result previews use checkerboard backgrounds. An edge-cleanup slider blends edge pixels with nearby foreground pixels to reduce background-colored fringing.
+- Manual Erase and Restore brushes can refine the result directly on the transparent preview. Reset returns to the current automatic flood-fill result.
+- Save creates a new transparent PNG in the existing IndexedDB images store. The source asset is never overwritten, and the cutout is not automatically assigned to a scene.
+- **Status:** deployed and production build passes. A real character image still needs to be tested in the live editor before calling the tool fully validated.
+
 ### First-stage 2D character rig workspace
 - A Rig inspector tab has been added.
 - Creator can select an imported character image.
@@ -99,18 +109,16 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Guide displays joint/limb angle changes for rough pose planning.
 - **Important limitation:** this is a visual rigging guide only. It does not yet separate artwork into body-part layers, deform a mesh, skin vertices to bones, or animate a real character puppet. Do not describe it as a complete skeletal animation engine.
 
-## Rigging roadmap
+## Character animation roadmap
 
-Rigging is a major planned capability, not just another camera preset.
-1. **Artwork preparation and cutout:** support independently editable parts (head, torso, upper/lower arms, hands, upper/lower legs, feet, facial features, optional extras such as tails).
-2. **Layer hierarchy:** create, rename, reorder, hide, and lock character-part layers; allow manual cutout/import of separate transparent PNG layers.
-3. **Skeleton editor:** create bones and joints, set parent-child relationships, and position pivot points.
-4. **Skinning/deformation:** bind image layers or mesh vertices to bones so elbows, knees, shoulders, and other joints bend without obvious gaps.
-5. **Pose and keyframe timeline:** animate bone transforms over time with interpolation and easing.
-6. **Reusable actions:** walking, running, crawling, turning, looking, blinking, talking, reacting, falling, and custom poses.
-7. **AI-assisted rigging and animation:** let AI propose part separation, rig structure, and actions from scene direction, with user review and manual controls.
+Build one stage at a time. Each stage must build, deploy, and be tested before the next begins. The intended character style is a flat 2D cutout on a background image, with independently animated eye layers and simple keyframed character movement. This roadmap does **not** call for bones, skinning, or mesh deformation.
 
-Build this incrementally. First make a simple, reliable puppet work for one test character. Rotating a skeleton overlay does not animate the underlying character image.
+1. **Stage 1 — Character cutout (implemented; real-image test pending):** sample the flat background from the top-left pixel, a clicked pixel, or a typed hex value; remove edge-connected matching pixels with adjustable tolerance; protect enclosed areas; provide manual erase/restore brushes and edge cleanup; show checkerboard previews; save a new transparent PNG in IndexedDB without changing the original.
+2. **Stage 2 — Character layers:** allow a scene to contain a background image and one or more transparent character cutout layers above it. Each character layer supports position, scale, rotation, horizontal flip, and vertical flip. Controls work by dragging in the preview and by numeric fields, including on mobile. Existing scenes and saved projects must continue to load.
+3. **Stage 3 — Flexible eye layers:** allow 1–8 independently positioned eye layers per character layer. Each eye has size, rotation, and one of four styles (round, oval, compound dome, or simple dot). Eyes can join blink groups and look-direction groups, support automatic random blinks every few seconds, and change look direction (left, right, up, down, center) over time. Eyes follow character movement, scaling, rotation, and horizontal flipping.
+4. **Stage 4 — Character keyframes:** keyframe character-layer position, scale, and rotation along the scene duration; support linear, ease-in, ease-out, and ease-in-out interpolation; show keyframes on the selected scene's timeline; keep narration audio as the master playback clock.
+
+The old Rig tab is only a visual skeleton guide. Its controls rotate an overlay and do not animate the artwork. It remains a prototype until replaced by the layer-based workflow above.
 
 ## Known limitations / not yet implemented
 - No finished MP4/video export pipeline yet.
@@ -120,7 +128,8 @@ Build this incrementally. First make a simple, reliable puppet work for one test
 - Pause detection is signal-energy heuristic only.
 - Camera movement is currently a basic preview treatment, not a complete render/export animation pipeline.
 - No full keyframe animation engine yet.
-- No actual character cutout, bone skinning, or mesh deformation yet; current Rig tab is a guide prototype.
+- Stage 1 browser-native character cutout is implemented and deployed, but still awaits validation with a real Flow-generated character image.
+- Character background/foreground layers, flexible animated eye layers, and character keyframes are not implemented yet; the existing Rig tab remains a non-deforming visual guide prototype.
 - No automatic contextual SFX/music placement system yet.
 - Image matching does not yet globally optimise chronological ordering across separate batches.
 - Gemini image interpretation and scene plans can be wrong; keep review and correction tools.
@@ -139,7 +148,7 @@ Build this incrementally. First make a simple, reliable puppet work for one test
 ### Main project files
 | File | Responsibility |
 |---|---|
-| src/App.tsx | Main editor, project state, media handling, script workflow, image matching, playback, inspector and Rig tab |
+| src/App.tsx | Main editor, project state, media handling, script workflow, image matching, playback, inspector and workspace tabs |\n| src/CharacterCutout.tsx | Browser-native flood-fill cutout, sampling, manual edge repair, and transparent PNG save |\n| src/cutout.css | Responsive styling for the cutout workspace |
 | src/styles.css | Editor and workspace styling |
 | src/main.tsx | React application entry point |
 | api/ai.ts | Gemini natural-language assistant and validated scene-edit proposals |
@@ -178,10 +187,10 @@ If you are another AI assistant continuing this repository:
 10. Never request or expose the user's API keys. Use existing Vercel environment configuration.
 
 ### Recommended next development priorities
-1. Verify the new Rig tab builds and works on mobile.
-2. Turn the rig guide into a real character-part/layer editor.
-3. Implement a minimal bone hierarchy and pivot editing for a single test puppet.
-4. Add a real keyframe model and preview playback for bone transforms.
+1. Test Stage 1 cutout with real Flow character images, including one with enclosed areas similar to the sampled background.
+2. Implement Stage 2 character/background layers with mobile drag and numeric transforms.
+3. Implement Stage 3 flexible eye layers and groups.
+4. Implement Stage 4 character-layer keyframes synced to narration.
 5. Improve image matching with global sequence/order awareness across batches.
 6. Build a reviewable scene-boundary suggestion workflow using narration pause markers.
 7. Build contextual SFX suggestions and manual audio placement.
