@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import CharacterCutout from './CharacterCutout'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
@@ -246,6 +247,22 @@ function App() {
     }
     const audio=selected.find(file=>file.type.startsWith('audio/'))
     if(audio)void analyseAudio(audio).catch(error=>{setAudioStatus(error instanceof Error?error.message:'Could not save narration');setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.')})
+  }
+  async function saveCutoutAsset(blob: Blob, filename: string) {
+    const db = await openMediaDatabase()
+    try {
+      const id = 'cutout-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+      const file = new File([blob], filename, { type: 'image/png' })
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('images', 'readwrite')
+        tx.objectStore('images').put({ id, blob: file, name: filename, type: 'image/png' }, id)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error || new Error('Cutout could not be saved.'))
+        tx.onabort = () => reject(tx.error || new Error('Cutout save was interrupted.'))
+      })
+      setAssets(existing => [...existing, { id, name: filename, url: URL.createObjectURL(file), type: 'image/png' }])
+      setAssistantReply('Transparent character cutout saved as a new media asset. Your original image is unchanged.')
+    } finally { db.close() }
   }
   function assignImageToScene(id:string) {
     setScenes(existing=>existing.map(scene=>scene.id===active?{...scene,image:id}:scene))
@@ -574,7 +591,7 @@ function App() {
       </section>
       <aside className="right-panel">
         <div className="inspector-title"><span>INSPECTOR</span><Settings2 size={16}/></div>
-        <div className="inspector-tabs">{['Scenes','Media','Audio','Character','Rig'].map(t=><button key={t} className={tab===t?'tab active-tab':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
+        <div className="inspector-tabs">{['Scenes','Media','Audio','Character','Cutout','Rig'].map(t=><button key={t} className={tab===t?'tab active-tab':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
         {tab==='Scenes' && current && <div className="inspector-content"><div className="section-label">SCENE DETAILS</div><div className="field"><label>Scene title</label><input value={current.title} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,title:e.target.value}:x))}/></div><div className="field"><label>Duration <span>{current.duration}s</span></label><input type="range" min="1" max="30" value={current.duration} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,duration:Number(e.target.value)}:x))}/></div><div className="field"><label>Scene direction</label><textarea value={current.note} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,note:e.target.value}:x))}/></div><div className="section-label">TRANSITION</div><div className="field"><label>Entrance effect</label><select className="motion-select" value={current.transitionIn || "cut"} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,transitionIn:e.target.value as Scene["transitionIn"]}:x))}><option value="cut">Hard cut</option><option value="dissolve">Crossfade-style dissolve</option><option value="fade">Fade in</option></select></div><div className="section-label motion-label">MOTION & ANIMATION <span className="motion-live">LIVE</span></div><div className="field"><label>Camera movement</label><select className="motion-select" value={current.motion || 'none'} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,motion:e.target.value as MotionPreset}:x))}><option value="none">No movement</option><option value="zoom-in">Slow zoom in</option><option value="zoom-out">Slow zoom out</option><option value="pan-left">Pan left</option><option value="pan-right">Pan right</option><option value="float">Cinematic drift</option></select></div><div className="field"><label>Movement strength <span>{current.motionAmount ?? 12}%</span></label><input type="range" min="4" max="24" value={current.motionAmount ?? 12} onChange={e=>setScenes(s=>s.map(x=>x.id===active?{...x,motionAmount:Number(e.target.value)}:x))}/></div><div className="motion-card"><WandSparkles size={17}/><div><strong>Scene motion preview</strong><p>{current.motion && current.motion!=='none' ? 'Press Play above to preview this camera movement.' : 'Choose a camera movement to animate this scene image.'}</p></div></div><button className="delete-scene" onClick={()=>{if(scenes.length>1){const next=scenes.filter(s=>s.id!==active);setScenes(next);setActive(next[0].id)}}}>Remove scene</button></div>}
         {tab==='Media' && <div className="inspector-content media-library"><div className="media-library-head"><div className="section-label">MEDIA LIBRARY <span className="media-count">{assets.length} items</span></div><div className="media-head-actions">{assets.length>0 && <button className="clear-media-button" onClick={deleteAllMedia} title="Delete all media"><Trash2 size={13}/> Clear all</button>}<div className="media-view-toggle"><button className={mediaView==='grid'?'selected':''} onClick={()=>setMediaView('grid')} aria-label="Grid view" title="Grid view"><Images size={14}/></button><button className={mediaView==='list'?'selected':''} onClick={()=>setMediaView('list')} aria-label="List view" title="List view"><Layers3 size={14}/></button></div></div></div><label className="media-search"><Search size={14}/><input value={mediaSearch} onChange={e=>setMediaSearch(e.target.value)} placeholder="Find media…"/></label><button className="upload-zone compact-upload" onClick={()=>inputRef.current?.click()}><Upload size={18}/><strong>Import media</strong><span>Images, audio and video</span></button><div className={mediaView==='grid'?'asset-grid':'asset-list'}>{assets.filter(a=>a.name.toLowerCase().includes(mediaSearch.toLowerCase())).map(a=><div className={mediaView==='grid'?'asset-tile-wrap':'asset-row-wrap'} key={a.id}><button className={mediaView==='grid'?'asset-tile':'asset asset-button'} onClick={()=>assignImageToScene(a.id)} title={`Assign ${a.name} to selected scene`}>{a.type.startsWith('image/')?<img src={a.url} alt={a.name}/>:<div className="asset-video-icon"><Film size={20}/></div>}<span>{a.name}</span></button><button className="delete-media-button" onClick={()=>void deleteMedia(a.id)} aria-label={`Delete ${a.name}`} title="Delete this file"><Trash2 size={12}/></button></div>)}</div>{assets.length===0 && <p className="media-empty">Your imported media will appear here.</p>}</div>}
         {tab==='Audio' && <div className="inspector-content">
@@ -606,6 +623,7 @@ function App() {
           {characterPromptError && <p className="character-prompt-error" role="alert">{characterPromptError}</p>}
           {characterPrompt && <div className="character-prompt-result"><div className="character-color-row"><span className="character-color-swatch" style={{background:characterPrompt.backgroundHex}}/><div><strong>{characterPrompt.backgroundHex}</strong><small>Suggested flat background</small></div></div><p>{characterPrompt.reason}</p><small className="character-avoid">Colors to avoid: {characterPrompt.avoidColors.join(', ')}</small><textarea className="character-prompt-output" readOnly value={characterPrompt.prompt}/><button className="sync-apply" onClick={()=>{void navigator.clipboard.writeText(characterPrompt.prompt)}}>Copy image prompt</button><small className="character-prompt-note">Suggestion only · Your project and media are unchanged</small></div>}
         </div>}
+        {tab==='Cutout' && <CharacterCutout assets={assets} onSave={saveCutoutAsset}/>}
         {tab==='Rig' && <div className="inspector-content rig-workspace">
           <div className="section-label">2D CHARACTER RIG</div>
           <p className="rig-intro">Prepare a character puppet. Choose a character image, then adjust the guide joints to plan a pose.</p>
