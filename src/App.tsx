@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
+import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
 type EyeStyle = 'round' | 'oval' | 'dot'
@@ -30,6 +30,7 @@ type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
   | { type: 'update_scene_note'; sceneId: number; note: string }
+type HistorySnapshot = { scenes: Scene[]; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
 type SavedProject = { characterRigSchemaVersion?: 1; scenes: Scene[]; active: number; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
 const PROJECT_STORAGE_KEY = 'story-studio-project-v1'
 function loadSavedProject(): SavedProject | null {
@@ -51,6 +52,11 @@ function App() {
   const [scenes, setScenes] = useState<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
   const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
+  const historyPastRef = useRef<string[]>([])
+  const historyFutureRef = useRef<string[]>([])
+  const lastHistorySnapshotRef = useRef<string | null>(null)
+  const [canUndo, setCanUndo] = useState(false)
+  const [canRedo, setCanRedo] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [playbackTime, setPlaybackTime] = useState(0)
   const [blinkStates, setBlinkStates] = useState<Record<string, boolean>>({})
@@ -105,6 +111,56 @@ function App() {
       console.error('Could not save StoryStudio project:', error)
     }
   }, [scenes, active, project, scriptText, syncPlan, syncSummary])
+  const historySnapshot = JSON.stringify({ scenes, project, scriptText, syncPlan, syncSummary } satisfies HistorySnapshot)
+  useEffect(() => {
+    if (lastHistorySnapshotRef.current === null) {
+      lastHistorySnapshotRef.current = historySnapshot
+      return
+    }
+    if (lastHistorySnapshotRef.current === historySnapshot) return
+    historyPastRef.current = [...historyPastRef.current, lastHistorySnapshotRef.current].slice(-50)
+    historyFutureRef.current = []
+    lastHistorySnapshotRef.current = historySnapshot
+    setCanUndo(historyPastRef.current.length > 0)
+    setCanRedo(false)
+  }, [historySnapshot])
+  function restoreHistorySnapshot(serialized: string) {
+    const snapshot = JSON.parse(serialized) as HistorySnapshot
+    lastHistorySnapshotRef.current = serialized
+    setScenes(snapshot.scenes)
+    setProject(snapshot.project)
+    setScriptText(snapshot.scriptText)
+    setSyncPlan(snapshot.syncPlan)
+    setSyncSummary(snapshot.syncSummary)
+  }
+  function undoEdit() {
+    const previous = historyPastRef.current.pop()
+    if (!previous) return
+    if (lastHistorySnapshotRef.current) historyFutureRef.current = [...historyFutureRef.current, lastHistorySnapshotRef.current].slice(-50)
+    restoreHistorySnapshot(previous)
+    setCanUndo(historyPastRef.current.length > 0)
+    setCanRedo(historyFutureRef.current.length > 0)
+  }
+  function redoEdit() {
+    const next = historyFutureRef.current.pop()
+    if (!next) return
+    if (lastHistorySnapshotRef.current) historyPastRef.current = [...historyPastRef.current, lastHistorySnapshotRef.current].slice(-50)
+    restoreHistorySnapshot(next)
+    setCanUndo(historyPastRef.current.length > 0)
+    setCanRedo(historyFutureRef.current.length > 0)
+  }
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+      event.preventDefault()
+      if (event.shiftKey) redoEdit()
+      else undoEdit()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
   const total = useMemo(() => Math.max(scenes.reduce((n, s) => n + s.duration, 0), audioTrack?.duration ?? 0), [scenes, audioTrack])
   useEffect(() => {
     if (!playing) { setBlinkStates({}); return }
@@ -701,7 +757,7 @@ function App() {
         <div className="storage-card"><Sparkles size={16}/><div><strong>Your creative space</strong><p>Projects are stored in this browser for now.</p></div></div>
       </aside>
       <section className="editor-area">
-        <div className="editor-toolbar"><div className="breadcrumbs">Projects <span>/</span> <strong>{project || 'Untitled story'}</strong></div><div className="toolbar-right"><span className="ratio-pill">16:9 <ChevronDown size={12}/></span><span className="quality-pill">1080p</span><button className="icon-btn"><MoreHorizontal size={18}/></button></div></div>
+        <div className="editor-toolbar"><div className="breadcrumbs">Projects <span>/</span> <strong>{project || 'Untitled story'}</strong></div><div className="toolbar-right"><div className="history-actions"><button type="button" className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo} onClick={undoEdit}><Undo2 size={16}/></button><button type="button" className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!canRedo} onClick={redoEdit}><Redo2 size={16}/></button></div><span className="ratio-pill">16:9 <ChevronDown size={12}/></span><span className="quality-pill">1080p</span><button className="icon-btn"><MoreHorizontal size={18}/></button></div></div>
         <div className="canvas-wrap">
           <div className="canvas-topline"><div><span className="live-dot"/> PREVIEW <span className="muted">· Scene {scenes.findIndex(s=>s.id===active)+1} of {scenes.length}</span></div><button className="icon-btn"><MonitorPlay size={16}/></button></div>
           <div className="preview-stage" onPointerMove={event=>{moveCharacterDrag(event);moveEyeDrag(event)}} onPointerUp={endCharacterDrag} onPointerCancel={endCharacterDrag} style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`}}>
