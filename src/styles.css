@@ -243,3 +243,26 @@
   .keyframe-time-field input{height:32px;font-size:11px}
   .keyframe-bulk-tools button,.keyframe-selection-tools button{min-height:32px}
 }
+
+
+/* 360px-safe keyframe controls: comfortable touch targets and no fixed-width overflow */
+.keyframe-collapse,.keyframe-bulk-tools button,.keyframe-selection-tools button,.keyframe-confirm-clear button,
+.keyframe-select,.keyframe-delete{min-height:40px;min-width:40px;touch-action:manipulation}
+.keyframe-record-list{width:100%;min-width:0;box-sizing:border-box;overflow-x:hidden}
+.transform-keyframe-record{width:100%;min-width:0;box-sizing:border-box;grid-template-columns:40px 40px minmax(0,1fr) 40px;gap:5px;padding:5px}
+.keyframe-check{width:20px;height:20px;justify-self:center}
+.keyframe-time-field{min-width:0}
+.keyframe-time-field input{box-sizing:border-box;min-width:0;width:100%;min-height:40px;font-size:12px}
+.transform-keyframe-record .motion-select{grid-column:3;grid-row:2;width:100%;min-width:0;min-height:40px}
+.transform-keyframe-record .keyframe-delete{grid-column:4;grid-row:1 / span 2;align-self:center}
+.transform-keyframe-record .keyframe-select{min-height:40px;min-width:40px}
+.keyframe-bulk-tools button,.keyframe-selection-tools button,.keyframe-confirm-clear button{min-height:40px;padding:8px 10px;font-size:11px}
+.keyframe-panel-heading,.keyframe-bulk-tools,.keyframe-selection-tools,.keyframe-confirm-clear{min-width:0;max-width:100%;box-sizing:border-box}
+@media(max-width:380px){
+  .keyframe-panel-heading{align-items:flex-start;flex-wrap:wrap}
+  .keyframe-bulk-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .keyframe-bulk-tools button{width:100%;min-width:0}
+  .keyframe-selection-tools{align-items:stretch;flex-direction:column}
+  .keyframe-selection-tools button{width:100%}
+  .keyframe-collapse{min-height:40px}
+}
