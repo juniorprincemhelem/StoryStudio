@@ -106,6 +106,14 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Character assets are kept separate from ordinary background images during AI image-to-beat matching.
 - **Status:** deployed to production. A real transparent PNG and mobile interaction test are still required before calling the workflow end-to-end validated.
 
+### Character transform keyframes — Stage 3
+- Character layers use the existing schema `keyframes` array; each record stores `id`, scene-local `time`, `x`, `y`, `scale`, `rotation`, and `easing`. No second animation format is introduced.
+- Add a keyframe at the current narration playhead time to capture the character's current transform. Easing options: linear, ease-in, ease-out and ease-in-out.
+- The selected scene's Motion timeline row shows draggable, selectable keyframe markers. Markers can be removed from the Character Layers inspector. Edits are included in the existing project undo/redo history.
+- Preview interpolation uses narration audio as the master clock and updates the character wrapper, so eye overlays inherit the same movement. Before the first transform keyframe the character holds its base transform; after the last it holds the final keyframe.
+- Old projects without transform keyframes remain compatible; their character layers retain their existing static transforms.
+- **Status:** implemented in the editor; verify playback, scrubbing, mobile marker dragging and undo/redo with a real project before considering it fully validated.
+
 ### First-stage 2D character rig workspace
 - A Rig inspector tab has been added.
 - Creator can select an imported character image.
@@ -173,7 +181,7 @@ Build exactly these three stages, one at a time. Complete and deploy each stage 
 
 1. **Stage 1 — Character layers (current):** import ready transparent PNGs as `character` assets without flattening or JPEG re-encoding; store original PNG blobs in IndexedDB; let a scene hold a background plus one or more character layers; edit X/Y position, scale, rotation and horizontal flip by preview dragging and numeric fields; support mobile and preserve old projects.
 2. **Stage 2 — Flexible eye layers:** add 1–8 eye layers per character layer; drag into place and set size, rotation and spacing; choose round white eye with dark pupil, oval, or dot; support automatic random blinks and left/right/up/down/center look direction that can change over time; eyes follow the parent character's transforms.
-3. **Stage 3 — Character keyframes:** keyframe character-layer position, scale and rotation over scene duration; support linear, ease-in, ease-out and ease-in-out; display keyframes on the selected scene timeline; preview animation in sync with narration audio, which remains the master clock.
+3. **Stage 3 — Character keyframes (implemented):** keyframe character-layer position, scale and rotation over scene duration; support linear, ease-in, ease-out and ease-in-out; display draggable/selectable keyframe markers on the selected scene timeline; preview animation in sync with narration audio, which remains the master clock.
 
 No bones, skinning, mesh deformation, skeletal puppet system, or background-removal/cutout tool is part of this roadmap. AI-suggested changes must remain reviewable and must never be silently applied.
 
@@ -186,7 +194,7 @@ No bones, skinning, mesh deformation, skeletal puppet system, or background-remo
 - Camera movement is currently a basic preview treatment, not a complete render/export animation pipeline.
 - **Stage 1 character layers:** implementation must still be tested with real transparent PNGs and on mobile; PNG import is designed to preserve the original blob and alpha channel.
 - **Stage 2 eye layers:** implemented in the editor and persisted through the existing `eyeLayers`, `eyeSpacing`, `blink` and `lookKeyframes` schema fields. Preview/mobile interaction still requires user testing. Automatic blinking runs while preview playback is active; timed look changes follow the narration clock when audio is loaded.
-- Stage 3 character-layer keyframes and timeline display are not implemented yet.
+- **Stage 3 character keyframes:** implemented in the existing rig schema and timeline; real-world mobile and narration-sync testing remains outstanding.
 - There is no background-removal/cutout feature. Creators remove backgrounds externally and import ready transparent PNGs.
 - No automatic contextual SFX/music placement system yet.
 - Image matching does not yet globally optimise chronological ordering across separate batches.
@@ -250,7 +258,7 @@ If you are another AI assistant continuing this repository:
 1. Test Stage 1 cutout with real Flow character images, including one with enclosed areas similar to the sampled background.
 2. Test Stage 1 with transparent PNGs on Android/mobile and desktop, including multiple character layers and old saved projects.
 3. Test Stage 2 eyes on real transparent character PNGs, including dragging, pair spacing, styles, blinking, timed looks, transforms, save/reload and Android/mobile.
-4. Implement Stage 3 character-layer keyframes synced to narration.
+4. Test Stage 3 character-layer keyframes synced to narration, including interpolation, marker drag/delete, easing, mobile and undo/redo.
 5. Improve image matching with global sequence/order awareness across batches.
 6. Build a reviewable scene-boundary suggestion workflow using narration pause markers.
 7. Build contextual SFX suggestions and manual audio placement.
