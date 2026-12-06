@@ -114,6 +114,59 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Guide displays joint/limb angle changes for rough pose planning.
 - **Important limitation:** this is a visual rigging guide only. It does not yet separate artwork into body-part layers, deform a mesh, skin vertices to bones, or animate a real character puppet. Do not describe it as a complete skeletal animation engine.
 
+## AI-editable rig schema
+
+Character rig data is plain JSON inside the saved project state. The canonical version is identified by the top-level `characterRigSchemaVersion: 1`. Scene character data lives in each scene's optional `characterLayers` array. This same schema is intended for manual controls and future AI-proposed edits; there is no separate AI-only rig representation.
+
+Each character layer uses these fields:
+
+- `id`, `assetId`: stable layer identity and reference to the imported transparent character PNG asset.
+- `x`, `y`: layer centre in scene-preview percentages (0–100).
+- `scale`: percentage, where 100 is the imported display size.
+- `rotation`: degrees; `flipX`: horizontal mirror flag.
+- `eyeLayers`: array of independently placed eye records, each with `id`, local `x`/`y` percentages, `width`/`height` percentages, `rotation` degrees and `style` (`round`, `oval` or `dot`). Coordinates are relative to the character so eyes follow its transform.
+- `eyeSpacing`: default spacing hint for eye placement, in local character percentage units.
+- `blink`: `enabled`, `intervalMinSeconds`, `intervalMaxSeconds` and `durationSeconds`.
+- `lookKeyframes`: time-ordered records `{ id, time, direction }`, where direction is `left`, `right`, `up`, `down` or `center`.
+- `keyframes`: time-ordered transform records `{ id, time, x, y, scale, rotation, easing }`; easing is `linear`, `ease-in`, `ease-out` or `ease-in-out`. Times are seconds from the start of the scene.
+
+Example (illustrative JSON; arrays may be empty until those features are implemented):
+
+```json
+{
+  "characterRigSchemaVersion": 1,
+  "scenes": [{
+    "id": 1,
+    "characterLayers": [{
+      "id": "rat-layer-1",
+      "assetId": "character-rat-png",
+      "x": 50,
+      "y": 52,
+      "scale": 100,
+      "rotation": 0,
+      "flipX": false,
+      "eyeLayers": [
+        { "id": "left-eye", "x": 43, "y": 28, "width": 9, "height": 12, "rotation": 0, "style": "round" },
+        { "id": "right-eye", "x": 57, "y": 28, "width": 9, "height": 12, "rotation": 0, "style": "round" }
+      ],
+      "eyeSpacing": 14,
+      "blink": { "enabled": true, "intervalMinSeconds": 2.5, "intervalMaxSeconds": 5, "durationSeconds": 0.12 },
+      "lookKeyframes": [
+        { "id": "look-1", "time": 13, "direction": "right" }
+      ],
+      "keyframes": [
+        { "id": "move-1", "time": 12, "x": 15, "y": 52, "scale": 100, "rotation": 0, "easing": "ease-in-out" },
+        { "id": "move-2", "time": 14.5, "x": 85, "y": 52, "scale": 100, "rotation": 0, "easing": "ease-in-out" }
+      ]
+    }]
+  }]
+}
+```
+
+Compatibility: existing projects without `characterRigSchemaVersion` or without optional eye/blink/look/keyframe fields remain valid. New projects save schema version 1 and initialize empty future-feature arrays/settings on new character layers. Missing optional fields in older layer records are treated as empty/default data; do not discard unknown fields when applying edits.
+
+Future Gemini integration is **not implemented in this stage**. When added, Gemini must read this JSON and return a proposed patch/change set against it. StoryStudio must display the proposed changes for user review and only update project JSON after explicit approval. Manual dragging and numeric controls are simply alternate editors of the same data.
+
 ## Character animation roadmap
 
 Build exactly these three stages, one at a time. Complete and deploy each stage before beginning the next. The target is a flat faceless 2D character cutout (for example, a rat) placed over a scene background, with independent 2D eyes and simple narration-driven character movement. The creator supplies transparent PNGs; StoryStudio does not remove backgrounds.
