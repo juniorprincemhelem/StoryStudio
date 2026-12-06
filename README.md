@@ -104,7 +104,7 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Each character layer has normalized X/Y position, scale, rotation, and horizontal flip. Drag it directly in the preview or edit numeric fields in the inspector.
 - Character layer data is stored as an optional `characterLayers` array on each scene. Older saved projects without this field continue to load; existing scene background images and clips remain unchanged.
 - Character assets are kept separate from ordinary background images during AI image-to-beat matching.
-- **Status:** implementation is deployed only after a successful production build; test with a real transparent PNG on desktop and mobile before treating the workflow as end-to-end validated.
+- **Status:** deployed to production. Vercel ran `npm run build` (`tsc -b && vite build`) successfully and the production URL returns HTTP 200. A real transparent PNG and mobile interaction test are still required before calling the workflow end-to-end validated.
 
 ### First-stage 2D character rig workspace
 - A Rig inspector tab has been added.
