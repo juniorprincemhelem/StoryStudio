@@ -200,3 +200,18 @@
 
 .history-actions{display:flex;align-items:center;gap:2px;border:1px solid #ffffff12;border-radius:7px;background:#ffffff05;padding:1px}.history-actions .icon-btn:disabled{opacity:.28;cursor:not-allowed}.history-actions .icon-btn:not(:disabled){color:#bcb0f7}.icon-btn:disabled:hover{background:transparent;color:#8c94a8}
 @media(max-width:650px){.toolbar-right{gap:4px}.history-actions .icon-btn{padding:6px}}
+
+/* Stage 3 character transform keyframes */
+.keyframe-track-content{overflow-x:auto!important;overflow-y:hidden;min-height:48px;touch-action:pan-x;-webkit-overflow-scrolling:touch}
+.keyframe-lane{position:relative;flex:0 0 auto;height:28px;min-width:82px;border:1px solid #a78bfa30;border-radius:6px;background:linear-gradient(90deg,#a78bfa12,#ffffff04);touch-action:pan-x;overflow:visible}
+.transform-keyframe-marker{position:absolute;top:50%;width:13px;height:20px;padding:0;border:1px solid #d9ceff;background:#9c83f5;clip-path:polygon(50% 0,100% 28%,100% 100%,0 100%,0 28%);transform:translate(-50%,-50%);z-index:2;touch-action:none}
+.transform-keyframe-marker.selected{background:#fff;border-color:#a78bfa;box-shadow:0 0 0 3px #a78bfa35,0 0 12px #a78bfa99}
+.keyframe-empty{font-size:9px;color:#737d91;padding:0 5px}
+.transform-keyframe-editor{margin-top:14px;padding:11px;border:1px solid #a78bfa30;border-radius:9px;background:#a78bfa08}
+.transform-keyframe-editor .section-label{margin-bottom:8px}
+.transform-keyframe-record{display:grid;grid-template-columns:58px minmax(0,1fr) 30px;gap:6px;align-items:center;margin-top:7px;padding:6px;border:1px solid #ffffff12;border-radius:6px;background:#ffffff04}
+.transform-keyframe-record.active{border-color:#a78bfa88;background:#a78bfa12}
+.keyframe-select,.keyframe-delete{height:30px;border:0;border-radius:5px;background:#ffffff08;color:#c8c0ef;font-size:10px}
+.keyframe-delete{display:grid;place-items:center;color:#d78b98}
+.transform-keyframe-record .motion-select{min-width:0;height:30px;padding:4px 6px;font-size:10px}
+@media(max-width:650px){.keyframe-track-row{grid-template-columns:74px minmax(0,1fr)}.keyframe-track-content{min-height:50px}.keyframe-lane{height:32px}.transform-keyframe-editor{padding:9px}.transform-keyframe-record{grid-template-columns:52px minmax(0,1fr) 28px;gap:4px}}
