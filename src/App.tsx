@@ -631,7 +631,7 @@ function App() {
     syncPlan.forEach((beat,beatIndex)=>{
       const matched=grouped.get(beatIndex)||[]
       if(!matched.length) {
-        next.push({id:next.length+1,title:beat.title,duration:beat.duration,color:palette[beatIndex%palette.length],note:`${beat.note}\\nNarration: “${beat.scriptExcerpt}”\\nNo dedicated image matched — add one later if needed.`,shotFraming:beat.framing,shotMotion:beat.motion})
+        next.push({id:next.length+1,title:beat.title,duration:beat.duration,color:palette[beatIndex%palette.length],note:`${beat.note}\nNarration: “${beat.scriptExcerpt}”\nNo dedicated image matched — add one later if needed.`,shotFraming:beat.framing,shotMotion:beat.motion})
         return
       }
       const clips=matched.map((match,imageIndex)=>{
@@ -648,7 +648,7 @@ function App() {
           title:matched.length>1?`${beat.title} · ${imageIndex+1}`:beat.title,
           duration,
           color:palette[beatIndex%palette.length],
-          note:`${beat.note}\\nNarration: “${beat.scriptExcerpt}”\\nVisual: ${match.reason}`,
+          note:`${beat.note}\nNarration: “${beat.scriptExcerpt}”\nVisual: ${match.reason}`,
           image:match.assetId,
           motion,
           motionAmount,
@@ -736,7 +736,7 @@ function App() {
       }, scene)
     }))
     setPendingChanges([])
-    setAssistantReply(reply => reply + '\\n\\nChanges applied to your timeline.')
+    setAssistantReply(reply => reply + '\n\nChanges applied to your timeline.')
   }
   return <div className="app-shell">
     <header className="topbar">
