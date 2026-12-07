@@ -13,7 +13,8 @@ function loadSavedProject(): SavedProject | null {
     return saved
   } catch { return null }
 }
-e<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
+function App() {
+  const [scenes, setScenes] = useState<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
   const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
   const historyPastRef = useRef<string[]>([])
