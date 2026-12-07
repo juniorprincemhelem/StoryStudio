@@ -35,6 +35,12 @@ function App() {
   const keyframeTimelineRef = useRef<HTMLDivElement>(null)
   const keyframeDragRef = useRef<{id:string;pointerId:number}|null>(null)
   const [assets, setAssets] = useState<{id:string; name:string; url:string; type:string; kind?:'character'}[]>([])
+  const scenesRef = useRef(scenes)
+  const activeRef = useRef(active)
+  const assetsRef = useRef(assets)
+  scenesRef.current = scenes
+  activeRef.current = active
+  assetsRef.current = assets
   const [mediaView, setMediaView] = useState<'grid'|'list'>('grid')
   const [mediaSearch, setMediaSearch] = useState('')
   const [audioTrack, setAudioTrack] = useState<{name:string; url:string; duration:number; peaks:number[]} | null>(null)
@@ -890,16 +896,18 @@ function App() {
       setAssistantBusy(false)
     }
   }
-  function applyAssistantChanges() {
-    if (!pendingChanges.length) return
-    const originalScenes = scenes
-    const originalActiveIndex = Math.max(0, originalScenes.findIndex(scene => scene.id === active))
+  function applyActions(actions: EditAction[]): { applied: number; skipped: number; ok: boolean } {
+    if (!actions.length) return { applied: 0, skipped: 0, ok: false }
+    const originalScenes = scenesRef.current
+    const originalActive = activeRef.current
+    const currentAssets = assetsRef.current
+    const originalActiveIndex = Math.max(0, originalScenes.findIndex(scene => scene.id === originalActive))
     let workingScenes = [...originalScenes]
     let applied = 0
     let skipped = 0
     let nextSceneId = Math.max(0, ...workingScenes.map(scene => scene.id)) + 1
 
-    for (const action of pendingChanges) {
+    for (const action of actions) {
       if (action.type === 'add_scene') {
         if (action.afterSceneId !== null && !workingScenes.some(scene => scene.id === action.afterSceneId)) {
           skipped++
@@ -936,7 +944,7 @@ function App() {
       } else if (action.type === 'set_scene_transition') {
         workingScenes[targetIndex] = { ...workingScenes[targetIndex], transitionIn: action.transition }
       } else if (action.type === 'assign_scene_image') {
-        const asset = assets.find(item => item.id === action.assetId && item.type.startsWith('image/') && item.kind !== 'character')
+        const asset = currentAssets.find(item => item.id === action.assetId && item.type.startsWith('image/') && item.kind !== 'character')
         if (!asset) {
           skipped++
           continue
@@ -963,16 +971,20 @@ function App() {
 
     if (workingScenes.length === 0) {
       setAssistantReply(reply => reply + '\n\nCould not apply these changes because they would leave your timeline with no scenes. Your original scenes were kept.')
-      return
+      return { applied, skipped, ok: false }
     }
 
-    const nextActive = workingScenes.some(scene => scene.id === active)
-      ? active
+    const nextActive = workingScenes.some(scene => scene.id === originalActive)
+      ? originalActive
       : workingScenes[Math.min(originalActiveIndex, workingScenes.length - 1)].id
     setScenes(workingScenes)
     setActive(nextActive)
     setPendingChanges([])
     setAssistantReply(reply => reply + `\n\nChanges applied to your timeline. ${applied} applied; ${skipped} skipped.`)
+    return { applied, skipped, ok: true }
+  }
+  function applyAssistantChanges() {
+    applyActions(pendingChanges)
   }
   return <div className="app-shell">
     <header className="topbar">
