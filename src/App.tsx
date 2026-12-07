@@ -87,6 +87,7 @@ function App() {
   const [matchBatchTotal, setMatchBatchTotal] = useState(0)
   const audioRef = useRef<HTMLAudioElement>(null)
   const visualTrackRef = useRef<HTMLDivElement>(null)
+  const motionTrackRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState('Scenes')
   const [selectedCharacterAssetId, setSelectedCharacterAssetId] = useState('')
   const [selectedCharacterLayerId, setSelectedCharacterLayerId] = useState('')
@@ -201,15 +202,25 @@ function App() {
     return () => { cancelled = true; timers.forEach(clearTimeout) }
   }, [playing, scenes])
   useEffect(()=>{
-    const track = visualTrackRef.current
-    const clip = track?.querySelector<HTMLElement>(`[data-scene-id="${active}"]`)
-    if (track && clip) {
-      const left = clip.offsetLeft - track.offsetLeft
-      if (left < track.scrollLeft || left + clip.offsetWidth > track.scrollLeft + track.clientWidth) {
-        track.scrollTo({ left: Math.max(0, left - track.clientWidth / 3), behavior: 'smooth' })
+    const sceneIndex = Math.max(0, scenes.findIndex(scene => scene.id === active))
+    const scene = scenes[sceneIndex]
+    if (!scene) return
+    const sceneStart = scenes.slice(0, sceneIndex).reduce((sum, item) => sum + item.duration, 0)
+    const localTime = audioTrack ? Math.max(0, Math.min(scene.duration, playbackTime - sceneStart)) : 0
+    const sceneOffset = scenes.slice(0, sceneIndex).reduce((sum, item) => sum + Math.max(82, item.duration * zoom * .35) + 4, 0)
+    const sceneWidth = Math.max(82, scene.duration * zoom * .35)
+    const playheadX = 8 + sceneOffset + (localTime / Math.max(.01, scene.duration)) * sceneWidth
+    ;[visualTrackRef.current, motionTrackRef.current].forEach(track => {
+      if (!track) return
+      const margin = Math.min(48, track.clientWidth * .2)
+      const visibleLeft = track.scrollLeft + margin
+      const visibleRight = track.scrollLeft + track.clientWidth - margin
+      if (playheadX < visibleLeft || playheadX > visibleRight) {
+        const nextLeft = Math.max(0, playheadX - track.clientWidth * .35)
+        track.scrollTo({ left: nextLeft, behavior: playing ? 'auto' : 'smooth' })
       }
-    }
-  }, [active])
+    })
+  }, [active, playbackTime, playing, scenes, audioTrack, zoom])
   const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
   function syncToAudioTime(value?: number) {
     const audio=audioRef.current
@@ -940,7 +951,7 @@ function App() {
         <div className="timeline-panel">
           <div className="timeline-header"><div className="timeline-title">TIMELINE <span>{time(total)} total</span></div><div className="timeline-tools"><button className="icon-btn" onClick={()=>setZoom(Math.max(60,zoom-10))}>−</button><span>{zoom}%</span><button className="icon-btn" onClick={()=>setZoom(Math.min(160,zoom+10))}>+</button></div></div>
           <div className="track-row"><div className="track-label"><Images size={14}/> Visuals</div><div className="track-content visual-track-content" ref={visualTrackRef}>{scenes.map((s,i)=><button key={s.id} data-scene-id={s.id} className={active===s.id?'timeline-clip active-clip':'timeline-clip'} style={{flex:`0 0 ${Math.max(82, s.duration * zoom * 0.35)}px`, background:s.image?'#27313c':s.color}} onClick={()=>setActive(s.id)}><span>{String(i+1).padStart(2,'0')}</span>{s.title}</button>)}</div></div>
-          <div className="track-row keyframe-track-row"><div className="track-label"><Layers3 size={14}/> Motion</div><div className="track-content keyframe-track-content"><div className="keyframe-lane project-keyframe-lane" style={{width:`${scenes.reduce((sum,scene)=>sum+Math.max(82,scene.duration*zoom*.35)+4,0)-4}px`}}>{scenes.flatMap((scene,sceneIndex)=>{const sceneOffset=scenes.slice(0,sceneIndex).reduce((sum,item)=>sum+Math.max(82,item.duration*zoom*.35)+4,0);const sceneWidth=Math.max(82,scene.duration*zoom*.35);return (scene.characterLayers??[]).flatMap(layer=>(layer.keyframes??[]).map(frame=><button key={`${scene.id}-${layer.id}-${frame.id}`} type="button" className={`transform-keyframe-marker${active===scene.id&&selectedCharacterLayerId===layer.id&&selectedTransformKeyframeId===frame.id?' selected':''}`} style={{left:`${sceneOffset+Math.max(0,Math.min(sceneWidth,frame.time/Math.max(.01,scene.duration)*sceneWidth))}px`}} title={`Scene ${sceneIndex+1} · ${layer.assetId} · ${frame.time.toFixed(2)}s · ${frame.easing}`} aria-label={`Open Scene ${sceneIndex+1} keyframe at ${frame.time.toFixed(2)} seconds`} onClick={()=>selectTimelineKeyframe(scene.id,layer.id,frame)}/>))})}</div></div></div>
+          <div className="track-row keyframe-track-row"><div className="track-label"><Layers3 size={14}/> Motion</div><div className="track-content keyframe-track-content" ref={motionTrackRef}><div className="keyframe-lane project-keyframe-lane" style={{width:`${scenes.reduce((sum,scene)=>sum+Math.max(82,scene.duration*zoom*.35)+4,0)-4}px`}}>{scenes.flatMap((scene,sceneIndex)=>{const sceneOffset=scenes.slice(0,sceneIndex).reduce((sum,item)=>sum+Math.max(82,item.duration*zoom*.35)+4,0);const sceneWidth=Math.max(82,scene.duration*zoom*.35);return (scene.characterLayers??[]).flatMap(layer=>(layer.keyframes??[]).map(frame=><button key={`${scene.id}-${layer.id}-${frame.id}`} type="button" className={`transform-keyframe-marker${active===scene.id&&selectedCharacterLayerId===layer.id&&selectedTransformKeyframeId===frame.id?' selected':''}`} style={{left:`${sceneOffset+Math.max(0,Math.min(sceneWidth,frame.time/Math.max(.01,scene.duration)*sceneWidth))}px`}} title={`Scene ${sceneIndex+1} · ${layer.assetId} · ${frame.time.toFixed(2)}s · ${frame.easing}`} aria-label={`Open Scene ${sceneIndex+1} keyframe at ${frame.time.toFixed(2)} seconds`} onClick={()=>selectTimelineKeyframe(scene.id,layer.id,frame)}/>))})}</div></div></div>
           <div className="track-row"><div className="track-label"><Music2 size={14}/> Voiceover</div><div className="track-content audio-track">{audioTrack ? <div className="audio-clip"><span>{audioTrack.name} · {time(audioTrack.duration)} · {audioStatus}</span><div className="waveform">{audioTrack.peaks.map((peak,i)=><i key={i} style={{height:`${Math.max(3,peak*29)}px`}}/>)}</div></div> : <button className="empty-track" onClick={()=>inputRef.current?.click()}>+ Add narration or music</button>}</div></div>
           <div className="timeline-footer"><span><Clock3 size={13}/> 00:00</span><span>Drag scenes to arrange · Select a clip to edit</span><span>{scenes.length} scenes</span></div>
         </div>
