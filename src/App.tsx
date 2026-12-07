@@ -226,10 +226,10 @@ function App() {
   useEffect(()=>{
     const audio=audioRef.current
     if(!audio || !audioTrack) return
-    const update=(event: Event)=>{
+    const update=(event?: Event)=>{
       // A queued timeupdate can arrive just after pausing for a character drag.
       // Ignore it while paused or while dragging so stale audio time cannot switch scenes.
-      if (characterDragRef.current || (event.type === 'timeupdate' && audio.paused)) return
+      if (characterDragRef.current || (event?.type === 'timeupdate' && audio.paused)) return
       syncToAudioTime(audio.currentTime)
     }
     audio.addEventListener('timeupdate',update)
