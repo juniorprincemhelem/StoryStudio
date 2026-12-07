@@ -30,7 +30,7 @@ type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
   | { type: 'update_scene_note'; sceneId: number; note: string }
-type HistorySnapshot = { scenes: Scene[]; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string; audioTrack: { name: string; url: string; duration: number } | null }
+type HistorySnapshot = { scenes: Scene[]; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string; audioTrack: { name: string; url: string; duration: number; peaks: number[] } | null }
 type SavedProject = { characterRigSchemaVersion?: 1; scenes: Scene[]; active: number; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
 const PROJECT_STORAGE_KEY = 'story-studio-project-v1'
 function loadSavedProject(): SavedProject | null {
@@ -131,7 +131,7 @@ function App() {
       console.error('Could not save StoryStudio project:', error)
     }
   }, [scenes, active, project, scriptText, syncPlan, syncSummary])
-  const historySnapshot = JSON.stringify({ scenes, project, scriptText, syncPlan, syncSummary, audioTrack: audioTrack ? { name: audioTrack.name, url: audioTrack.url, duration: audioTrack.duration } : null } satisfies HistorySnapshot)
+  const historySnapshot = JSON.stringify({ scenes, project, scriptText, syncPlan, syncSummary, audioTrack: audioTrack ? { name: audioTrack.name, url: audioTrack.url, duration: audioTrack.duration, peaks: audioTrack.peaks } : null } satisfies HistorySnapshot)
   useEffect(() => {
     if (lastHistorySnapshotRef.current === null) {
       lastHistorySnapshotRef.current = historySnapshot
@@ -170,7 +170,7 @@ function App() {
     setScriptText(snapshot.scriptText)
     setSyncPlan(snapshot.syncPlan)
     setSyncSummary(snapshot.syncSummary)
-    setAudioTrack(snapshot.audioTrack ? { ...snapshot.audioTrack, peaks: [] } : null)
+    setAudioTrack(snapshot.audioTrack ? { ...snapshot.audioTrack } : null)
     const safeSceneId = snapshot.scenes.some(scene => scene.id === active) ? active : snapshot.scenes[0]?.id
     if (safeSceneId !== undefined) setActive(safeSceneId)
     const layerExists = snapshot.scenes.some(scene => scene.id === safeSceneId && (scene.characterLayers ?? []).some(layer => layer.id === selectedCharacterLayerId))
