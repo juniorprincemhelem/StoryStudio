@@ -266,3 +266,5 @@
   .keyframe-selection-tools button{width:100%}
   .keyframe-collapse{min-height:40px}
 }
+
+.keyframe-track-content{overflow-x:auto!important;overflow-y:hidden;min-width:0;touch-action:pan-x;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#7867c7 #171b27;overscroll-behavior-x:contain}.keyframe-track-content::-webkit-scrollbar{height:5px}.keyframe-track-content::-webkit-scrollbar-track{background:#171b27;border-radius:8px}.keyframe-track-content::-webkit-scrollbar-thumb{background:#7867c7;border-radius:8px}.keyframe-track-content .keyframe-lane{flex:none}
