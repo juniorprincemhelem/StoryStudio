@@ -118,14 +118,6 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Old projects without transform keyframes remain compatible; their character layers retain their existing static transforms.
 - **Status:** implemented in the editor; verify playback, scrubbing, mobile marker dragging and undo/redo with a real project before considering it fully validated.
 
-### First-stage 2D character rig workspace
-- A Rig inspector tab has been added.
-- Creator can select an imported character image.
-- A visual skeleton guide overlays the selected artwork.
-- Current guide controls: head turn, left arm, right arm, left leg, right leg, plus reset pose.
-- Guide displays joint/limb angle changes for rough pose planning.
-- **Important limitation:** this is a visual rigging guide only. It does not yet separate artwork into body-part layers, deform a mesh, skin vertices to bones, or animate a real character puppet. Do not describe it as a complete skeletal animation engine.
-
 ## AI-editable rig schema
 
 Character rig data is plain JSON inside the saved project state. The canonical version is identified by the top-level `characterRigSchemaVersion: 1`. Scene character data lives in each scene's optional `characterLayers` array. This same schema is intended for manual controls and future AI-proposed edits; there is no separate AI-only rig representation.
