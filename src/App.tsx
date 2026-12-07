@@ -236,7 +236,6 @@ function App() {
     audio.addEventListener('seeking',update)
     audio.addEventListener('seeked',update)
     audio.addEventListener('loadedmetadata',update)
-    update()
     return ()=>{
       audio.removeEventListener('timeupdate',update)
       audio.removeEventListener('seeking',update)
@@ -1009,7 +1008,7 @@ function App() {
           <p className="character-prompt-note">Stage 3 · Character transforms interpolate between timeline keyframes; eye overlays follow the parent layer.</p>
         </div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
-        {audioTrack && <audio ref={audioRef} src={audioTrack.url} onTimeUpdate={()=>syncToAudioTime()} onSeeking={()=>syncToAudioTime()} onSeeked={()=>syncToAudioTime()} onEnded={()=>{setPlaying(false);syncToAudioTime(audioTrack.duration)}} preload="metadata"/>}
+        {audioTrack && <audio ref={audioRef} src={audioTrack.url} onEnded={()=>{setPlaying(false);syncToAudioTime(audioTrack.duration)}} preload="metadata"/>}
         <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>Gemini-powered creative partner</span></div><span className="soon">BETA</span></div><p>Ask for story feedback, scene ideas, visual direction or pacing suggestions.</p><form className="assistant-form" onSubmit={e=>{e.preventDefault();void askAssistant()}}><input className="assistant-prompt" value={assistantInput} onChange={e=>setAssistantInput(e.target.value)} placeholder="Ask anything about your story…" aria-label="Ask the Studio assistant"/><button className="assistant-send" type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy?'Thinking…':<WandSparkles size={16}/>}</button></form>{assistantReply && <div className="assistant-reply" aria-live="polite">{assistantReply}</div>}
           {pendingChanges.length > 0 && <div className="ai-change-review">
             <div className="ai-change-heading"><strong>Proposed timeline edits</strong><span>{pendingChanges.length} changes</span></div>
