@@ -84,19 +84,13 @@ StoryStudio is **not a basic slideshow maker**. It should make still images feel
 - Detector is heuristic: not speech recognition, may miss quiet speech, and may flag intentional pauses.
 - Markers are not automatically cut from narration.
 
-### Character prompt builder (Part A)
-- The Character tab accepts a short character description and an optional style line.
-- A serverless api/character-prompt.ts route asks Gemini to recommend one of five allowed flat background colors and return a ready-to-paste character image prompt.
-- The prompt specifies one centered full-body character, neutral pose, generous edge clearance, no drawn eyes, a uniform flat background, dark reddish-brown outlines, hand-painted shading, opaque/thick thin details, no props/text, and 16:9 framing.
-- The server validates the hex format and allowlist, prompt length and inclusion of the selected color, reason, and up to 12 short avoid-color labels. Only validated fields are returned; API keys remain server-side and are redacted from errors.
-- The prompt can be copied. Generating it is a suggestion only: it does not create media or modify the project.
-- Gemini suggestions are not guaranteed to identify every character color correctly; inspect the recommended background before generating artwork.
-
 ### Character prompt builder
-- The Character tab accepts a short character description and optional style line.
-- A serverless `api/character-prompt.ts` route asks Gemini to suggest a flat background color and return a ready-to-paste full-body, no-eyes character prompt.
-- The prompt builder is optional assistance only. It does not generate, remove backgrounds from, or modify image files.
-- The creator removes the background externally and imports a ready transparent PNG through Character Layers.
+- The Character tab accepts a short character description and an optional style line.
+- The serverless `api/character-prompt.ts` route asks Gemini to recommend one of five allowed flat background colors and return a ready-to-paste character image prompt.
+- The prompt is for one centered, full-body character in a neutral pose, with generous edge clearance, no drawn eyes, a uniform flat background, dark reddish-brown outlines, hand-painted shading, no props or text, and 16:9 framing.
+- The server validates the background color against its allowlist, checks the prompt length and selected color, and returns a reason plus up to 12 short avoid-color labels. API keys remain server-side and are redacted from errors.
+- The prompt can be copied. This is optional prompt assistance only: it does not generate artwork, remove backgrounds, or modify project media.
+- The creator removes the background externally and imports the finished transparent PNG through Character Layers. Gemini's color suggestions are not guaranteed to be correct, so inspect the recommended background before generating artwork.
 
 ### Character layers — Stage 1
 - Transparent PNGs are imported through the dedicated Character Layers workspace and stored as original PNG files in the existing IndexedDB `images` object store, tagged with `kind: "character"`.
