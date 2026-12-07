@@ -1,18 +1,10 @@
 import { initialScenes, PROJECT_STORAGE_KEY } from './constants'
+import { loadSavedProject, openMediaDatabase } from './storage'
 import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, EditAction, HistorySnapshot, SavedProject } from './types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 
-function loadSavedProject(): SavedProject | null {
-  try {
-    const raw = localStorage.getItem(PROJECT_STORAGE_KEY)
-    if (!raw) return null
-    const saved = JSON.parse(raw) as SavedProject
-    if (!Array.isArray(saved.scenes) || !saved.scenes.length) return null
-    return saved
-  } catch { return null }
-}
 function App() {
   const [scenes, setScenes] = useState<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
   const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
@@ -272,19 +264,6 @@ function App() {
     return () => cancelAnimationFrame(frame)
   }, [playing, audioTrack, scenes])
   function addScene() { const id = Math.max(0, ...scenes.map(s => s.id)) + 1; setScenes([...scenes, {id, title:`New scene ${id}`, duration:5, color:['#394c66','#5a4055','#435b52'][id%3], note:'Add your scene description'}]); setActive(id) }
-  function openMediaDatabase(): Promise<IDBDatabase> {
-    return new Promise((resolve,reject)=>{
-      const request=indexedDB.open('story-studio-media',3)
-      request.onupgradeneeded=()=>{
-        const db=request.result
-        if(!db.objectStoreNames.contains('audio')) db.createObjectStore('audio')
-        if(!db.objectStoreNames.contains('images')) db.createObjectStore('images')
-      }
-      request.onsuccess=()=>resolve(request.result)
-      request.onerror=()=>reject(request.error || new Error('Could not open browser storage.'))
-      request.onblocked=()=>reject(new Error('Browser storage is busy. Close other StoryStudio tabs and try again.'))
-    })
-  }
   async function analyseAudio(file: File, persist=true) {
     setAudioStatus(persist ? 'Saving narration…' : 'Restoring narration…')
     const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
