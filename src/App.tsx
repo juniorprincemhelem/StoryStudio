@@ -1,5 +1,9 @@
 import { initialScenes, PROJECT_STORAGE_KEY } from './constants'
 import { loadSavedProject, openMediaDatabase } from './storage'
+import { getCharacterTransformAtTime } from './utils/animation'
+import { detectAudioPauses } from './utils/audio'
+import { getPacing } from './utils/pacing'
+import { time } from './utils/time'
 import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, EditAction, HistorySnapshot, SavedProject } from './types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
@@ -217,7 +221,6 @@ function App() {
       }
     })
   }, [active, playbackTime, playing, scenes, audioTrack, zoom])
-  const time = (seconds:number) => `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`
   function syncToAudioTime(value?: number) {
     const audio=audioRef.current
     const now=Math.max(0,Math.min(audioTrack?.duration ?? total,value ?? audio?.currentTime ?? 0))
@@ -279,26 +282,7 @@ function App() {
         return Math.max(0.08,Math.min(1,Math.sqrt(sum/Math.max(1,count))))
       })
       // Conservative pause detection: flag only sustained low-energy regions.
-      const windowSize=Math.max(1,Math.floor(buffer.sampleRate*0.12))
-      const energy:{start:number;end:number;quiet:boolean}[]=[]
-      for(let offset=0;offset<samples.length;offset+=windowSize){
-        const end=Math.min(samples.length,offset+windowSize)
-        let sum=0
-        for(let j=offset;j<end;j+=3) sum+=samples[j]*samples[j]
-        const rms=Math.sqrt(sum/Math.max(1,Math.ceil((end-offset)/3)))
-        energy.push({start:offset/buffer.sampleRate,end:end/buffer.sampleRate,quiet:rms<0.009})
-      }
-      const detected:{start:number;end:number;duration:number}[]=[]
-      let pauseStart:number|null=null
-      energy.forEach((frame,index)=>{
-        if(frame.quiet && pauseStart===null) pauseStart=frame.start
-        if((!frame.quiet || index===energy.length-1) && pauseStart!==null){
-          const pauseEnd=frame.quiet && index===energy.length-1 ? frame.end : frame.start
-          if(pauseEnd-pauseStart>=0.36 && pauseStart>0.15 && pauseEnd<buffer.duration-0.15) detected.push({start:Number(pauseStart.toFixed(2)),end:Number(pauseEnd.toFixed(2)),duration:Number((pauseEnd-pauseStart).toFixed(2))})
-          pauseStart=null
-        }
-      })
-      setSilenceMarkers(detected)
+      setSilenceMarkers(detectAudioPauses(buffer,samples))
       if(persist) {
         const db=await openMediaDatabase()
         try {
@@ -407,27 +391,6 @@ function App() {
       setAssistantReply(`${imported.length} character PNG${imported.length === 1 ? '' : 's'} imported. Original PNG bytes and transparency are preserved.`)
     } catch (error) { setAssistantReply(error instanceof Error ? error.message : 'Could not import character PNG.') }
     finally { db?.close(); if (characterInputRef.current) characterInputRef.current.value = '' }
-  }
-  function getCharacterTransformAtTime(layer: CharacterLayer, time: number) {
-    const frames = [...(layer.keyframes ?? [])].filter(frame => Number.isFinite(frame.time)).sort((left, right) => left.time - right.time)
-    const base = { x: layer.x, y: layer.y, scale: layer.scale, rotation: layer.rotation }
-    if (!frames.length || time < frames[0].time) return base
-    if (time >= frames[frames.length - 1].time) {
-      const last = frames[frames.length - 1]
-      return { x: last.x, y: last.y, scale: last.scale, rotation: last.rotation }
-    }
-    const nextIndex = frames.findIndex(frame => frame.time > time)
-    if (nextIndex <= 0) {
-      const first = frames[0]
-      return { x: first.x, y: first.y, scale: first.scale, rotation: first.rotation }
-    }
-    const from = frames[nextIndex - 1], to = frames[nextIndex]
-    const progress = Math.max(0, Math.min(1, (time - from.time) / Math.max(0.0001, to.time - from.time)))
-    const eased = from.easing === 'ease-in' ? progress * progress
-      : from.easing === 'ease-out' ? 1 - (1 - progress) * (1 - progress)
-      : from.easing === 'ease-in-out' ? progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2
-      : progress
-    return { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased, scale: from.scale + (to.scale - from.scale) * eased, rotation: from.rotation + (to.rotation - from.rotation) * eased }
   }
   function seekToSceneTime(time: number) {
     const next = sceneStartTime + Math.max(0, Math.min(current?.duration ?? 0, time))
@@ -770,20 +733,6 @@ function App() {
       setMatchProgress('')
       setMatchBusy(false)
     }
-  }
-  function getPacing(count:number,index:number,title:string,note:string) {
-    const words=`${title} ${note}`.toLowerCase()
-    const reveal=/reveal|discover|truth|secret|realiz|shock|turning point|climax|answer/.test(words)
-    const action=/fight|run|chase|crash|fall|attack|escape|rush|action/.test(words)
-    const opening=/begin|introduc|establish|setting|arriv|before|opening/.test(words)
-    const patterns:Record<number,number[]>={1:[1],2:[1.18,0.82],3:[1.12,0.78,1.10],4:[1.12,0.82,0.82,1.08]}
-    const weights=patterns[Math.min(count,4)] || Array.from({length:count},(_,i)=>i===0||i===count-1?1.12:0.88)
-    let weight=weights[index] ?? 1
-    if(reveal && index===count-1) weight*=1.18
-    if(action) weight*=index===0?0.92:1.08
-    if(opening && index===0) weight*=1.16
-    const total=weights.reduce((sum,value)=>sum+value,0)
-    return {weight,share:weight/total}
   }
   function applyAssetAssembly() {
     if(!assetMatches.length || !syncPlan.length) return
