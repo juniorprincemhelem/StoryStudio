@@ -14,17 +14,40 @@ export default async function handler(req: any, res: any) {
     title: String(scene.title ?? '').slice(0, 160),
     duration: Math.max(1, Math.min(600, Number(scene.duration) || 1)),
     note: String(scene.note ?? '').slice(0, 500),
+    ...( ['none', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'float'].includes(scene.motion) ? { motion: scene.motion } : {}),
+    ...(Number.isFinite(Number(scene.motionAmount)) ? { motionAmount: Math.max(4, Math.min(24, Number(scene.motionAmount))) } : {}),
+    ...( ['cut', 'dissolve', 'fade'].includes(scene.transitionIn) ? { transitionIn: scene.transitionIn } : {}),
+    ...(typeof scene.imageAssetId === 'string' ? { imageAssetId: scene.imageAssetId.slice(0, 200) } : {}),
+    ...(typeof scene.shotFraming === 'string' ? { shotFraming: scene.shotFraming.slice(0, 120) } : {}),
+    ...(typeof scene.shotMotion === 'string' ? { shotMotion: scene.shotMotion.slice(0, 120) } : {}),
   })) : []
+  const hasAssets = Array.isArray(req.body?.assets)
+  const allowedAssetKinds = ['image', 'character', 'audio', 'video']
+  const assets = Array.isArray(req.body?.assets) ? req.body.assets.slice(0, 300).flatMap((asset: any) => {
+    if (typeof asset?.id !== 'string' || typeof asset?.name !== 'string' || !allowedAssetKinds.includes(asset.kind)) return []
+    return [{ id: asset.id.slice(0, 200), name: asset.name.slice(0, 120), kind: asset.kind }]
+  }) : []
+  const beatCount = Number.isInteger(req.body?.beatCount) && req.body.beatCount >= 0 ? req.body.beatCount : undefined
   const prompt = [
     'You are StoryStudio, an AI storytelling and video-editing assistant.',
     'Analyze the user request and current project. Return ONLY valid JSON, with no markdown fences, in this exact shape:',
     '{"reply":"A concise explanation for the creator","actions":[{"type":"set_scene_duration","sceneId":1,"duration":6},{"type":"rename_scene","sceneId":2,"title":"New title"},{"type":"update_scene_note","sceneId":3,"note":"New direction"}]}',
-    'Allowed action types are set_scene_duration (duration must be 1 to 600 seconds), rename_scene (title max 160 chars), and update_scene_note (note max 500 chars).',
-    'SCENE ID RULE: Every supplied scene has a valid positive integer id. The exact valid IDs are listed below. You MUST use the matching numeric id as sceneId; never claim IDs are missing or invalid. Match scene names and order to the supplied IDs. If the user asks to apply timings from the current request, return one set_scene_duration action per matching scene. Only include actions the user explicitly asked for or clearly approved. Suggestions and analysis alone are NOT permission to modify the project: when the user asks for advice, return actions as an empty array.',
-    'Do not invent scene IDs. Keep reply useful and concise. Never claim an action has already been applied.',
+    'Allowed actions and exact JSON shapes:',
+    '{"type":"set_scene_duration","sceneId":1,"duration":6}',
+    '{"type":"rename_scene","sceneId":1,"title":"New title"}',
+    '{"type":"update_scene_note","sceneId":1,"note":"New direction"}',
+    '{"type":"set_scene_motion","sceneId":1,"motion":"zoom-in","amount":12}',
+    '{"type":"set_scene_transition","sceneId":1,"transition":"dissolve"}',
+    '{"type":"assign_scene_image","sceneId":1,"assetId":"asset-id"}',
+    '{"type":"add_scene","afterSceneId":1,"title":"New scene","duration":5,"note":"Scene direction"}',
+    '{"type":"delete_scene","sceneId":1}',
+    '{"type":"move_scene","sceneId":2,"afterSceneId":1}',
+    'Motion values: none, zoom-in, zoom-out, pan-left, pan-right, float. Motion amount is 4 to 24. Transition values: cut, dissolve, fade. Durations are 1 to 600 seconds. Scene titles are max 160 chars; notes are max 500 chars.',
+    'SCENE AND ASSET ID RULES: Use only scene ids from validSceneIds for sceneId and non-null afterSceneId values. Use only asset ids from supplied assets. assign_scene_image may ONLY use assets whose kind is image (never character, audio, or video). afterSceneId may be null where its action shape permits it; null means the start of the scene order. Never invent IDs.',
+    'Only include actions the creator explicitly asked for or clearly approved. Advice-only requests return an empty actions array. Never claim an action was already applied. Keep reply useful and concise.',
     '',
     'PROJECT CONTEXT:',
-    JSON.stringify({ project, validSceneIds: scenes.map((scene: any) => scene.id), scenes }),
+    JSON.stringify({ project, validSceneIds: scenes.map((scene: any) => scene.id), scenes, ...(hasAssets ? { assets } : {}), ...(beatCount !== undefined ? { beatCount } : {}) }),
     '',
     'USER REQUEST:',
     message,
@@ -61,16 +84,44 @@ export default async function handler(req: any, res: any) {
     let parsed: any
     try { parsed = JSON.parse(raw) } catch { return res.status(502).json({ error: 'Gemini returned an unreadable edit plan. Please try again.' }) }
     const validIds = new Set(scenes.map((scene: any) => scene.id))
+    const imageAssetIds = new Set(assets.filter((asset: any) => asset.kind === 'image').map((asset: any) => asset.id))
+    const remainingSceneIds = new Set(validIds)
+    const allowedMotions = ['none', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'float']
+    const allowedTransitions = ['cut', 'dissolve', 'fade']
     const actions = Array.isArray(parsed.actions) ? parsed.actions.slice(0, 100).flatMap((action: any) => {
+      if (!action || typeof action !== 'object' || !['set_scene_duration', 'rename_scene', 'update_scene_note', 'set_scene_motion', 'set_scene_transition', 'assign_scene_image', 'add_scene', 'delete_scene', 'move_scene'].includes(action.type)) return []
       const requestedId = action.sceneId ?? action.scene_id ?? action.id
       const sceneId = Number(requestedId)
-      if (!validIds.has(sceneId)) return []
+      if (action.type === 'add_scene') {
+        const afterSceneId = action.afterSceneId === null ? null : Number(action.afterSceneId)
+        if (action.afterSceneId !== null && !validIds.has(afterSceneId)) return []
+        if (typeof action.title !== 'string' || !action.title.trim() || typeof action.note !== 'string' || !Number.isFinite(Number(action.duration))) return []
+        return [{ type: action.type, afterSceneId, title: action.title.trim().slice(0, 160), duration: Math.max(1, Math.min(600, Math.round(Number(action.duration)))), note: action.note.slice(0, 500) }]
+      }
+      if (!validIds.has(sceneId) || !remainingSceneIds.has(sceneId)) return []
       if (action.type === 'set_scene_duration') {
         const duration = Number(action.duration)
         return Number.isFinite(duration) ? [{ type: action.type, sceneId, duration: Math.max(1, Math.min(600, Math.round(duration))) }] : []
       }
       if (action.type === 'rename_scene' && typeof action.title === 'string' && action.title.trim()) return [{ type: action.type, sceneId, title: action.title.trim().slice(0, 160) }]
       if (action.type === 'update_scene_note' && typeof action.note === 'string') return [{ type: action.type, sceneId, note: action.note.slice(0, 500) }]
+      if (action.type === 'set_scene_motion' && allowedMotions.includes(action.motion)) {
+        const amount = Number(action.amount)
+        return [{ type: action.type, sceneId, motion: action.motion, ...(action.amount !== undefined && Number.isFinite(amount) ? { amount: Math.max(4, Math.min(24, amount)) } : {}) }]
+      }
+      if (action.type === 'set_scene_transition' && allowedTransitions.includes(action.transition)) return [{ type: action.type, sceneId, transition: action.transition }]
+      if (action.type === 'assign_scene_image' && typeof action.assetId === 'string' && imageAssetIds.has(action.assetId)) return [{ type: action.type, sceneId, assetId: action.assetId }]
+      if (action.type === 'delete_scene') {
+        if (remainingSceneIds.size <= 1) return []
+        remainingSceneIds.delete(sceneId)
+        return [{ type: action.type, sceneId }]
+      }
+      if (action.type === 'move_scene') {
+        const afterSceneId = action.afterSceneId === null ? null : Number(action.afterSceneId)
+        if (action.afterSceneId !== null && (!validIds.has(afterSceneId) || !remainingSceneIds.has(afterSceneId))) return []
+        if (afterSceneId === sceneId) return []
+        return [{ type: action.type, sceneId, afterSceneId }]
+      }
       return []
     }) : []
     return res.status(200).json({ reply: String(parsed.reply || 'Here is your editing plan.'), actions })

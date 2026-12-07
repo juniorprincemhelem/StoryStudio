@@ -28,5 +28,11 @@ export type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
   | { type: 'update_scene_note'; sceneId: number; note: string }
+  | { type: 'set_scene_motion'; sceneId: number; motion: MotionPreset; amount?: number }
+  | { type: 'set_scene_transition'; sceneId: number; transition: 'cut' | 'dissolve' | 'fade' }
+  | { type: 'assign_scene_image'; sceneId: number; assetId: string }
+  | { type: 'add_scene'; afterSceneId: number | null; title: string; duration: number; note: string }
+  | { type: 'delete_scene'; sceneId: number }
+  | { type: 'move_scene'; sceneId: number; afterSceneId: number | null }
 export type HistorySnapshot = { scenes: Scene[]; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string; audioTrack: { name: string; url: string; duration: number; peaks: number[] } | null }
 export type SavedProject = { characterRigSchemaVersion?: 1; scenes: Scene[]; active: number; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
