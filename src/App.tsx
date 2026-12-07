@@ -867,17 +867,87 @@ function App() {
   }
   function applyAssistantChanges() {
     if (!pendingChanges.length) return
-    setScenes(currentScenes => currentScenes.map(scene => {
-      const edits = pendingChanges.filter(action => (action.type === 'set_scene_duration' || action.type === 'rename_scene' || action.type === 'update_scene_note') && action.sceneId === scene.id)
-      return edits.reduce((updated, action) => {
-        if (action.type === 'set_scene_duration') return { ...updated, duration: action.duration }
-        if (action.type === 'rename_scene') return { ...updated, title: action.title }
-        if (action.type === 'update_scene_note') return { ...updated, note: action.note }
-        return updated
-      }, scene)
-    }))
+    const originalScenes = scenes
+    const originalActiveIndex = Math.max(0, originalScenes.findIndex(scene => scene.id === active))
+    let workingScenes = [...originalScenes]
+    let applied = 0
+    let skipped = 0
+    let nextSceneId = Math.max(0, ...workingScenes.map(scene => scene.id)) + 1
+
+    for (const action of pendingChanges) {
+      if (action.type === 'add_scene') {
+        if (action.afterSceneId !== null && !workingScenes.some(scene => scene.id === action.afterSceneId)) {
+          skipped++
+          continue
+        }
+        const newId = nextSceneId++
+        const newScene: Scene = {
+          id: newId,
+          title: action.title,
+          duration: action.duration,
+          color: ['#394c66', '#5a4055', '#435b52'][newId % 3],
+          note: action.note,
+        }
+        const insertAt = action.afterSceneId === null ? 0 : workingScenes.findIndex(scene => scene.id === action.afterSceneId) + 1
+        workingScenes.splice(insertAt, 0, newScene)
+        applied++
+        continue
+      }
+
+      const targetIndex = workingScenes.findIndex(scene => scene.id === action.sceneId)
+      if (targetIndex < 0) {
+        skipped++
+        continue
+      }
+
+      if (action.type === 'set_scene_duration') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], duration: action.duration }
+      } else if (action.type === 'rename_scene') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], title: action.title }
+      } else if (action.type === 'update_scene_note') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], note: action.note }
+      } else if (action.type === 'set_scene_motion') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], motion: action.motion, ...(action.amount === undefined ? {} : { motionAmount: action.amount }) }
+      } else if (action.type === 'set_scene_transition') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], transitionIn: action.transition }
+      } else if (action.type === 'assign_scene_image') {
+        const asset = assets.find(item => item.id === action.assetId && item.type.startsWith('image/') && item.kind !== 'character')
+        if (!asset) {
+          skipped++
+          continue
+        }
+        // Match assignImageToScene(): store the selected media id in Scene.image.
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], image: action.assetId }
+      } else if (action.type === 'delete_scene') {
+        workingScenes.splice(targetIndex, 1)
+      } else if (action.type === 'move_scene') {
+        if (action.afterSceneId !== null && !workingScenes.some(scene => scene.id === action.afterSceneId)) {
+          skipped++
+          continue
+        }
+        if (action.afterSceneId === action.sceneId) {
+          skipped++
+          continue
+        }
+        const [movingScene] = workingScenes.splice(targetIndex, 1)
+        const insertAt = action.afterSceneId === null ? 0 : workingScenes.findIndex(scene => scene.id === action.afterSceneId) + 1
+        workingScenes.splice(insertAt, 0, movingScene)
+      }
+      applied++
+    }
+
+    if (workingScenes.length === 0) {
+      setAssistantReply(reply => reply + '\n\nCould not apply these changes because they would leave your timeline with no scenes. Your original scenes were kept.')
+      return
+    }
+
+    const nextActive = workingScenes.some(scene => scene.id === active)
+      ? active
+      : workingScenes[Math.min(originalActiveIndex, workingScenes.length - 1)].id
+    setScenes(workingScenes)
+    setActive(nextActive)
     setPendingChanges([])
-    setAssistantReply(reply => reply + '\n\nChanges applied to your timeline.')
+    setAssistantReply(reply => reply + `\n\nChanges applied to your timeline. ${applied} applied; ${skipped} skipped.`)
   }
   return <div className="app-shell">
     <header className="topbar">
