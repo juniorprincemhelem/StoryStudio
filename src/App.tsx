@@ -30,7 +30,7 @@ type EditAction =
   | { type: 'set_scene_duration'; sceneId: number; duration: number }
   | { type: 'rename_scene'; sceneId: number; title: string }
   | { type: 'update_scene_note'; sceneId: number; note: string }
-type HistorySnapshot = { scenes: Scene[]; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
+type HistorySnapshot = { scenes: Scene[]; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string; audioTrack: { name: string; url: string; duration: number } | null }
 type SavedProject = { characterRigSchemaVersion?: 1; scenes: Scene[]; active: number; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
 const PROJECT_STORAGE_KEY = 'story-studio-project-v1'
 function loadSavedProject(): SavedProject | null {
@@ -55,6 +55,7 @@ function App() {
   const historyPastRef = useRef<string[]>([])
   const historyFutureRef = useRef<string[]>([])
   const lastHistorySnapshotRef = useRef<string | null>(null)
+  const historyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -130,19 +131,37 @@ function App() {
       console.error('Could not save StoryStudio project:', error)
     }
   }, [scenes, active, project, scriptText, syncPlan, syncSummary])
-  const historySnapshot = JSON.stringify({ scenes, project, scriptText, syncPlan, syncSummary } satisfies HistorySnapshot)
+  const historySnapshot = JSON.stringify({ scenes, project, scriptText, syncPlan, syncSummary, audioTrack: audioTrack ? { name: audioTrack.name, url: audioTrack.url, duration: audioTrack.duration } : null } satisfies HistorySnapshot)
   useEffect(() => {
     if (lastHistorySnapshotRef.current === null) {
       lastHistorySnapshotRef.current = historySnapshot
       return
     }
     if (lastHistorySnapshotRef.current === historySnapshot) return
-    historyPastRef.current = [...historyPastRef.current, lastHistorySnapshotRef.current].slice(-50)
-    historyFutureRef.current = []
-    lastHistorySnapshotRef.current = historySnapshot
-    setCanUndo(historyPastRef.current.length > 0)
-    setCanRedo(false)
+    if (historyTimerRef.current) clearTimeout(historyTimerRef.current)
+    historyTimerRef.current = setTimeout(() => {
+      if (lastHistorySnapshotRef.current === historySnapshot) return
+      historyPastRef.current = [...historyPastRef.current, lastHistorySnapshotRef.current!].slice(-100)
+      historyFutureRef.current = []
+      lastHistorySnapshotRef.current = historySnapshot
+      setCanUndo(historyPastRef.current.length > 0)
+      setCanRedo(false)
+      historyTimerRef.current = null
+    }, 500)
+    return () => { if (historyTimerRef.current) clearTimeout(historyTimerRef.current) }
   }, [historySnapshot])
+  function flushPendingHistoryEdit() {
+    if (historyTimerRef.current) {
+      clearTimeout(historyTimerRef.current)
+      historyTimerRef.current = null
+      const latest = JSON.stringify({ scenes, project, scriptText, syncPlan, syncSummary, audioTrack: audioTrack ? { name: audioTrack.name, url: audioTrack.url, duration: audioTrack.duration } : null } satisfies HistorySnapshot)
+      if (lastHistorySnapshotRef.current !== latest && lastHistorySnapshotRef.current !== null) {
+        historyPastRef.current = [...historyPastRef.current, lastHistorySnapshotRef.current].slice(-100)
+        historyFutureRef.current = []
+        lastHistorySnapshotRef.current = latest
+      }
+    }
+  }
   function restoreHistorySnapshot(serialized: string) {
     const snapshot = JSON.parse(serialized) as HistorySnapshot
     lastHistorySnapshotRef.current = serialized
@@ -151,19 +170,26 @@ function App() {
     setScriptText(snapshot.scriptText)
     setSyncPlan(snapshot.syncPlan)
     setSyncSummary(snapshot.syncSummary)
+    setAudioTrack(snapshot.audioTrack ? { ...snapshot.audioTrack, peaks: [] } : null)
+    const safeSceneId = snapshot.scenes.some(scene => scene.id === active) ? active : snapshot.scenes[0]?.id
+    if (safeSceneId !== undefined) setActive(safeSceneId)
+    const layerExists = snapshot.scenes.some(scene => scene.id === safeSceneId && (scene.characterLayers ?? []).some(layer => layer.id === selectedCharacterLayerId))
+    if (!layerExists) setSelectedCharacterLayerId('')
   }
   function undoEdit() {
+    flushPendingHistoryEdit()
     const previous = historyPastRef.current.pop()
     if (!previous) return
-    if (lastHistorySnapshotRef.current) historyFutureRef.current = [...historyFutureRef.current, lastHistorySnapshotRef.current].slice(-50)
+    if (lastHistorySnapshotRef.current) historyFutureRef.current = [...historyFutureRef.current, lastHistorySnapshotRef.current].slice(-100)
     restoreHistorySnapshot(previous)
     setCanUndo(historyPastRef.current.length > 0)
     setCanRedo(historyFutureRef.current.length > 0)
   }
   function redoEdit() {
+    flushPendingHistoryEdit()
     const next = historyFutureRef.current.pop()
     if (!next) return
-    if (lastHistorySnapshotRef.current) historyPastRef.current = [...historyPastRef.current, lastHistorySnapshotRef.current].slice(-50)
+    if (lastHistorySnapshotRef.current) historyPastRef.current = [...historyPastRef.current, lastHistorySnapshotRef.current].slice(-100)
     restoreHistorySnapshot(next)
     setCanUndo(historyPastRef.current.length > 0)
     setCanRedo(historyFutureRef.current.length > 0)
