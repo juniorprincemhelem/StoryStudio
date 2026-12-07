@@ -1,37 +1,8 @@
+import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, EditAction, HistorySnapshot, SavedProject } from './types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
-type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
-type EyeStyle = 'round' | 'oval' | 'dot'
-type LookDirection = 'left' | 'right' | 'up' | 'down' | 'center'
-type Easing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out'
-type CharacterEyeLayer = { id: string; x: number; y: number; width: number; height: number; rotation: number; style: EyeStyle }
-type CharacterLookKeyframe = { id: string; time: number; direction: LookDirection }
-type CharacterTransformKeyframe = { id: string; time: number; x: number; y: number; scale: number; rotation: number; easing: Easing }
-type CharacterBlinkSettings = { enabled: boolean; intervalMinSeconds: number; intervalMaxSeconds: number; durationSeconds: number }
-type CharacterLayer = {
-  id: string
-  assetId: string
-  x: number
-  y: number
-  scale: number
-  rotation: number
-  flipX: boolean
-  eyeLayers?: CharacterEyeLayer[]
-  eyeSpacing?: number
-  blink?: CharacterBlinkSettings
-  lookKeyframes?: CharacterLookKeyframe[]
-  keyframes?: CharacterTransformKeyframe[]
-}
-type Scene = { id: number; title: string; duration: number; color: string; note: string; image?: string; characterLayers?: CharacterLayer[]; transitionIn?: 'cut' | 'dissolve' | 'fade'; motion?: MotionPreset; motionAmount?: number; shotFraming?: string; shotMotion?: string; assetStrategy?: 'reuse' | 'new-image' }
-type SyncScene = { title: string; note: string; scriptExcerpt: string; duration: number; framing?: string; motion?: string; assetStrategy?: 'reuse' | 'new-image'; parentIndex?: number }
-type AssetMatch = { assetId: string; assetName: string; beatIndex: number; reason: string }
-type EditAction =
-  | { type: 'set_scene_duration'; sceneId: number; duration: number }
-  | { type: 'rename_scene'; sceneId: number; title: string }
-  | { type: 'update_scene_note'; sceneId: number; note: string }
-type HistorySnapshot = { scenes: Scene[]; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string; audioTrack: { name: string; url: string; duration: number; peaks: number[] } | null }
-type SavedProject = { characterRigSchemaVersion?: 1; scenes: Scene[]; active: number; project: string; scriptText: string; syncPlan: SyncScene[]; syncSummary: string }
+
 const PROJECT_STORAGE_KEY = 'story-studio-project-v1'
 function loadSavedProject(): SavedProject | null {
   try {
