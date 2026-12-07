@@ -1,4 +1,5 @@
 import { initialScenes, PROJECT_STORAGE_KEY } from './constants'
+import { AssistantPanel } from './components/AssistantPanel'
 import { loadSavedProject, openMediaDatabase } from './storage'
 import { getCharacterTransformAtTime } from './utils/animation'
 import { detectAudioPauses } from './utils/audio'
@@ -966,16 +967,17 @@ function App() {
         </div>}
         <input ref={inputRef} type="file" multiple accept="image/*,audio/*,video/*" hidden onChange={e=>importFiles(e.target.files)}/>
         {audioTrack && <audio ref={audioRef} src={audioTrack.url} onEnded={()=>{setPlaying(false);syncToAudioTime(audioTrack.duration)}} preload="metadata"/>}
-        <div className="assistant-card"><div className="assistant-head"><div className="ai-icon"><Sparkles size={15}/></div><div><strong>Studio assistant</strong><span>Gemini-powered creative partner</span></div><span className="soon">BETA</span></div><p>Ask for story feedback, scene ideas, visual direction or pacing suggestions.</p><form className="assistant-form" onSubmit={e=>{e.preventDefault();void askAssistant()}}><input className="assistant-prompt" value={assistantInput} onChange={e=>setAssistantInput(e.target.value)} placeholder="Ask anything about your story…" aria-label="Ask the Studio assistant"/><button className="assistant-send" type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy?'Thinking…':<WandSparkles size={16}/>}</button></form>{assistantReply && <div className="assistant-reply" aria-live="polite">{assistantReply}</div>}
-          {pendingChanges.length > 0 && <div className="ai-change-review">
-            <div className="ai-change-heading"><strong>Proposed timeline edits</strong><span>{pendingChanges.length} changes</span></div>
-            <div className="ai-change-list">{pendingChanges.map((action,index) => {
-              const scene = scenes.find(item => item.id === action.sceneId)
-              const label = action.type === 'set_scene_duration' ? `Duration → ${action.duration}s` : action.type === 'rename_scene' ? `Title → ${action.title}` : `Direction → ${action.note}`
-              return <div className="ai-change-item" key={`${action.sceneId}-${action.type}-${index}`}><span>Scene {scenes.findIndex(item => item.id === action.sceneId) + 1}</span><strong>{scene?.title || 'Scene'}: {label}</strong></div>
-            })}</div>
-            <div className="ai-change-actions"><button type="button" onClick={()=>setPendingChanges([])}>Discard</button><button type="button" onClick={applyAssistantChanges}>Apply changes</button></div>
-          </div>}</div>
+        <AssistantPanel
+          assistantInput={assistantInput}
+          setAssistantInput={setAssistantInput}
+          assistantBusy={assistantBusy}
+          assistantReply={assistantReply}
+          pendingChanges={pendingChanges}
+          scenes={scenes}
+          setPendingChanges={setPendingChanges}
+          askAssistant={askAssistant}
+          applyAssistantChanges={applyAssistantChanges}
+        />
       </aside>
     </main>
     <footer className="statusbar"><span><span className="status-dot"/> All changes saved locally</span><span>STORYSTUDIO <b>0.1.0</b></span></footer>
