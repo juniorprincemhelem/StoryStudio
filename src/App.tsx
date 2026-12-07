@@ -868,7 +868,7 @@ function App() {
   function applyAssistantChanges() {
     if (!pendingChanges.length) return
     setScenes(currentScenes => currentScenes.map(scene => {
-      const edits = pendingChanges.filter(action => action.sceneId === scene.id)
+      const edits = pendingChanges.filter(action => (action.type === 'set_scene_duration' || action.type === 'rename_scene' || action.type === 'update_scene_note') && action.sceneId === scene.id)
       return edits.reduce((updated, action) => {
         if (action.type === 'set_scene_duration') return { ...updated, duration: action.duration }
         if (action.type === 'rename_scene') return { ...updated, title: action.title }
