@@ -521,6 +521,20 @@ function App() {
   function endKeyframeDrag(event: React.PointerEvent<HTMLDivElement>) {
     if (keyframeDragRef.current?.pointerId === event.pointerId) keyframeDragRef.current = null
   }
+  function selectTimelineKeyframe(sceneId: number, layerId: string, frame: CharacterTransformKeyframe) {
+    const sceneIndex = scenes.findIndex(scene => scene.id === sceneId)
+    const sceneStart = scenes.slice(0, Math.max(0, sceneIndex)).reduce((sum, scene) => sum + scene.duration, 0)
+    const absoluteTime = sceneStart + frame.time
+    setActive(sceneId)
+    setSelectedCharacterLayerId(layerId)
+    setSelectedTransformKeyframeId(frame.id)
+    if (audioTrack && audioRef.current) {
+      audioRef.current.currentTime = absoluteTime
+      syncToAudioTime(absoluteTime)
+    } else {
+      setPlaybackTime(absoluteTime)
+    }
+  }
   function getLayerLookDirection(layer: CharacterLayer): LookDirection {
     return [...(layer.lookKeyframes ?? [])].filter(item => item.time <= sceneLocalTime).sort((a,b) => a.time-b.time).at(-1)?.direction ?? 'center'
   }
@@ -926,7 +940,7 @@ function App() {
         <div className="timeline-panel">
           <div className="timeline-header"><div className="timeline-title">TIMELINE <span>{time(total)} total</span></div><div className="timeline-tools"><button className="icon-btn" onClick={()=>setZoom(Math.max(60,zoom-10))}>−</button><span>{zoom}%</span><button className="icon-btn" onClick={()=>setZoom(Math.min(160,zoom+10))}>+</button></div></div>
           <div className="track-row"><div className="track-label"><Images size={14}/> Visuals</div><div className="track-content visual-track-content" ref={visualTrackRef}>{scenes.map((s,i)=><button key={s.id} data-scene-id={s.id} className={active===s.id?'timeline-clip active-clip':'timeline-clip'} style={{flex:`0 0 ${Math.max(82, s.duration * zoom * 0.35)}px`, background:s.image?'#27313c':s.color}} onClick={()=>setActive(s.id)}><span>{String(i+1).padStart(2,'0')}</span>{s.title}</button>)}</div></div>
-          <div className="track-row keyframe-track-row"><div className="track-label"><Layers3 size={14}/> Motion</div><div className="track-content keyframe-track-content">{selectedCharacterLayer && current ? <div ref={keyframeTimelineRef} className="keyframe-lane" style={{marginLeft:`${scenes.slice(0,Math.max(0,scenes.findIndex(scene=>scene.id===active))).reduce((sum,scene)=>sum+Math.max(82,scene.duration*zoom*.35)+4,0)}px`,width:`${Math.max(82,current.duration*zoom*.35)}px`}} onPointerMove={moveKeyframeDrag} onPointerUp={endKeyframeDrag} onPointerCancel={endKeyframeDrag}>{(selectedCharacterLayer.keyframes ?? []).map(frame=><button key={frame.id} type="button" className={`transform-keyframe-marker${selectedTransformKeyframeId===frame.id?' selected':''}`} style={{left:`${Math.max(0,Math.min(100,frame.time/Math.max(.01,current.duration)*100))}%`}} title={`${frame.time.toFixed(2)}s · ${frame.easing}`} aria-label={`Select keyframe at ${frame.time.toFixed(2)} seconds`} onPointerDown={event=>beginKeyframeDrag(event,frame.id)} onClick={()=>seekToSceneTime(frame.time)}/>)}</div> : <span className="keyframe-empty">Select a character in Layers to edit motion keyframes</span>}</div></div>
+          <div className="track-row keyframe-track-row"><div className="track-label"><Layers3 size={14}/> Motion</div><div className="track-content keyframe-track-content"><div className="keyframe-lane project-keyframe-lane" style={{width:`${scenes.reduce((sum,scene)=>sum+Math.max(82,scene.duration*zoom*.35)+4,0)-4}px`}}>{scenes.flatMap((scene,sceneIndex)=>{const sceneOffset=scenes.slice(0,sceneIndex).reduce((sum,item)=>sum+Math.max(82,item.duration*zoom*.35)+4,0);const sceneWidth=Math.max(82,scene.duration*zoom*.35);return (scene.characterLayers??[]).flatMap(layer=>(layer.keyframes??[]).map(frame=><button key={`${scene.id}-${layer.id}-${frame.id}`} type="button" className={`transform-keyframe-marker${active===scene.id&&selectedCharacterLayerId===layer.id&&selectedTransformKeyframeId===frame.id?' selected':''}`} style={{left:`${sceneOffset+Math.max(0,Math.min(sceneWidth,frame.time/Math.max(.01,scene.duration)*sceneWidth))}px`}} title={`Scene ${sceneIndex+1} · ${layer.assetId} · ${frame.time.toFixed(2)}s · ${frame.easing}`} aria-label={`Open Scene ${sceneIndex+1} keyframe at ${frame.time.toFixed(2)} seconds`} onClick={()=>selectTimelineKeyframe(scene.id,layer.id,frame)}/>))})}</div></div></div>
           <div className="track-row"><div className="track-label"><Music2 size={14}/> Voiceover</div><div className="track-content audio-track">{audioTrack ? <div className="audio-clip"><span>{audioTrack.name} · {time(audioTrack.duration)} · {audioStatus}</span><div className="waveform">{audioTrack.peaks.map((peak,i)=><i key={i} style={{height:`${Math.max(3,peak*29)}px`}}/>)}</div></div> : <button className="empty-track" onClick={()=>inputRef.current?.click()}>+ Add narration or music</button>}</div></div>
           <div className="timeline-footer"><span><Clock3 size={13}/> 00:00</span><span>Drag scenes to arrange · Select a clip to edit</span><span>{scenes.length} scenes</span></div>
         </div>
