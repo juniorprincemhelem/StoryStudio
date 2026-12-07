@@ -5,6 +5,7 @@ import { loadSavedProject, openMediaDatabase } from './storage'
 import { getCharacterTransformAtTime } from './utils/animation'
 import { detectAudioPauses } from './utils/audio'
 import { getPacing } from './utils/pacing'
+import { smoothBeatOrder } from './utils/order'
 import { time } from './utils/time'
 import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, EditAction, HistorySnapshot, SavedProject } from './types'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -46,6 +47,7 @@ function App() {
   const [expandBusy, setExpandBusy] = useState(false)
   const [matchBusy, setMatchBusy] = useState(false)
   const [assetMatches, setAssetMatches] = useState<AssetMatch[]>([])
+  const [preSmoothMatches, setPreSmoothMatches] = useState<AssetMatch[] | null>(null)
   const [matchProgress, setMatchProgress] = useState('')
   const [failedMatchBatches, setFailedMatchBatches] = useState<{ batchNumber: number; assetIds: string[] }[]>([])
   const [matchBatchTotal, setMatchBatchTotal] = useState(0)
@@ -679,6 +681,7 @@ function App() {
     const imageAssets=assets.filter(asset=>asset.type.startsWith('image/') && asset.kind !== 'character')
     if(!syncPlan.length || !imageAssets.length || matchBusy) return
     const retrying=failedMatchBatches.length>0
+    if(!retrying) setPreSmoothMatches(null)
     setMatchBusy(true)
     setAssistantReply('')
     setMatchProgress('')
@@ -738,6 +741,26 @@ function App() {
       setMatchBusy(false)
     }
   }
+  function smoothMatchOrder() {
+    if(!assetMatches.length || failedMatchBatches.length || matchBusy || !syncPlan.length) return
+    const imageAssets=assets.filter(asset=>asset.type.startsWith('image/') && asset.kind !== 'character')
+    const matchesById=new Map(assetMatches.map(match=>[match.assetId,match]))
+    const orderedMatches=imageAssets.map(asset=>matchesById.get(asset.id)).filter((match):match is AssetMatch=>Boolean(match))
+    const picks=orderedMatches.map(match=>match.beatIndex)
+    const smoothed=smoothBeatOrder(picks,syncPlan.length)
+    const moved=smoothed.filter((beatIndex,index)=>beatIndex!==picks[index]).length
+    if(!moved){setSyncSummary('Your images are already in story order. No changes were needed.');return}
+    setPreSmoothMatches(assetMatches.map(match=>({...match})))
+    const nextById=new Map(orderedMatches.map((match,index)=>[match.assetId,smoothed[index]]))
+    setAssetMatches(current=>current.map(match=>nextById.has(match.assetId)?{...match,beatIndex:nextById.get(match.assetId)!}:match))
+    setSyncSummary(`Smoothed the story order for ${moved} image(s). You can revert to the original assignments.`)
+  }
+  function revertMatchOrder() {
+    if(!preSmoothMatches) return
+    setAssetMatches(preSmoothMatches)
+    setPreSmoothMatches(null)
+    setSyncSummary("Restored the original image-to-beat assignments.")
+  }
   function applyAssetAssembly() {
     if(!assetMatches.length || !syncPlan.length) return
     const grouped=new Map<number,AssetMatch[]>()
@@ -777,6 +800,7 @@ function App() {
     })
     if(!next.length){setAssistantReply('No matched images are ready to assemble.');return}
     setScenes(next)
+    setPreSmoothMatches(null)
     setActive(next[0].id)
     setPendingChanges([])
     setSyncPlan([])
@@ -912,7 +936,7 @@ function App() {
             <p>{syncSummary}</p>
             <div className="sync-scene-list">{syncPlan.map((beat,index)=>{const start=syncPlan.slice(0,index).reduce((sum,item)=>sum+item.duration,0);const end=start+beat.duration;return <button className="sync-scene" key={index} type="button" onClick={()=>{if(audioRef.current){audioRef.current.currentTime=start;syncToAudioTime(start)}}} title={`Preview narration from ${time(start)}`}><div><strong>{String(index+1).padStart(2,'0')} · {beat.title}</strong><span className="sync-scene-time">{time(start)} – {time(end)}</span><span>{beat.note}</span>{beat.framing && <small className="shot-meta">FRAME · {beat.framing}{beat.motion ? ` · MOVE · ${beat.motion}` : ""}</small>}{beat.assetStrategy && <small className="shot-meta">{beat.assetStrategy === "reuse" ? "↻ Reuse current visual with a new crop/move" : "＋ New image recommended"}</small>}{beat.scriptExcerpt && <em>“{beat.scriptExcerpt}”</em>}</div><b>{beat.duration.toFixed(1)}s</b></button>})}</div>
             <button className="sync-expand" onClick={()=>void expandShots()} disabled={expandBusy || syncPlan.length===0}><WandSparkles size={14}/>{expandBusy ? "Expanding shots…" : "Expand into camera shots"}</button>
-            <div className="asset-match-panel"><div><strong>Use your Flow AI images</strong><span>{assets.filter(asset=>asset.type.startsWith("image/")).length} images available · {syncPlan.length} narration beats</span></div><button className="asset-match-button" onClick={()=>void matchFlowImages()} disabled={matchBusy || !assets.some(asset=>asset.type.startsWith("image/"))}>{matchBusy ? "Matching images…" : failedMatchBatches.length ? "Retry failed batches" : "AI match my images to narration"}</button>{matchProgress && <p className="sync-hint" aria-live="polite">{matchProgress}</p>}{assetMatches.length>0 && <><p className="asset-match-success">{assetMatches.length} images matched. Your timeline will use all of them, even if the image count differs from the beat count.</p><div className="asset-match-list">{assetMatches.map(match=>{const asset=assets.find(item=>item.id===match.assetId);return <div className="asset-match-row" key={match.assetId}>{asset?.url && <img src={asset.url} alt={match.assetName}/>}<div className="asset-match-info"><span title={match.assetName}>{match.assetName}</span><select aria-label={`Narration beat for ${match.assetName}`} value={match.beatIndex} onChange={event=>setAssetMatches(current=>current.map(item=>item.assetId===match.assetId?{...item,beatIndex:Number(event.target.value)}:item))}>{syncPlan.map((beat,index)=><option key={index} value={index}>{String(index+1).padStart(2,"0")} · {beat.title}</option>)}</select><small>{match.reason} · {syncPlan[match.beatIndex] ? `${(syncPlan[match.beatIndex].duration*getPacing((assetMatches.filter(item=>item.beatIndex===match.beatIndex)).length,assetMatches.filter(item=>item.beatIndex===match.beatIndex).findIndex(item=>item.assetId===match.assetId),syncPlan[match.beatIndex].title,syncPlan[match.beatIndex].note).share*syncPlan[match.beatIndex].duration).toFixed(1)}s suggested` : ''}</small></div></div>})}</div><button className="sync-apply" onClick={applyAssetAssembly}>Build timeline with all {assetMatches.length} images</button></>}</div>
+            <div className="asset-match-panel"><div><strong>Use your Flow AI images</strong><span>{assets.filter(asset=>asset.type.startsWith("image/")).length} images available · {syncPlan.length} narration beats</span></div><button className="asset-match-button" onClick={()=>void matchFlowImages()} disabled={matchBusy || !assets.some(asset=>asset.type.startsWith("image/"))}>{matchBusy ? "Matching images…" : failedMatchBatches.length ? "Retry failed batches" : "AI match my images to narration"}</button>{matchProgress && <p className="sync-hint" aria-live="polite">{matchProgress}</p>}{assetMatches.length>0 && <>{failedMatchBatches.length===0 && !matchBusy && <><button className="asset-match-button" onClick={preSmoothMatches ? revertMatchOrder : smoothMatchOrder}>{preSmoothMatches ? "Revert to AI’s original picks" : "Smooth story order"}</button>{preSmoothMatches && <p className="sync-hint">Reverting restores the AI’s original assignments, including any manual changes made since smoothing.</p>}</>}<p className="asset-match-success">{assetMatches.length} images matched. Your timeline will use all of them, even if the image count differs from the beat count.</p><div className="asset-match-list">{assetMatches.map(match=>{const asset=assets.find(item=>item.id===match.assetId);const originalMatch=preSmoothMatches?.find(item=>item.assetId===match.assetId);return <div className="asset-match-row" key={match.assetId}>{asset?.url && <img src={asset.url} alt={match.assetName}/>}<div className="asset-match-info"><span title={match.assetName}>{match.assetName}</span><select aria-label={`Narration beat for ${match.assetName}`} value={match.beatIndex} onChange={event=>setAssetMatches(current=>current.map(item=>item.assetId===match.assetId?{...item,beatIndex:Number(event.target.value)}:item))}>{syncPlan.map((beat,index)=><option key={index} value={index}>{String(index+1).padStart(2,"0")} · {beat.title}</option>)}</select><small>{match.reason}{originalMatch && originalMatch.beatIndex!==match.beatIndex ? ` · moved from beat ${String(originalMatch.beatIndex+1).padStart(2,"0")}` : ""} · {syncPlan[match.beatIndex] ? `${(syncPlan[match.beatIndex].duration*getPacing((assetMatches.filter(item=>item.beatIndex===match.beatIndex)).length,assetMatches.filter(item=>item.beatIndex===match.beatIndex).findIndex(item=>item.assetId===match.assetId),syncPlan[match.beatIndex].title,syncPlan[match.beatIndex].note).share*syncPlan[match.beatIndex].duration).toFixed(1)}s suggested` : ''}</small></div></div>})}</div><button className="sync-apply" onClick={applyAssetAssembly}>Build timeline with all {assetMatches.length} images</button></>}</div>
             <button className="sync-apply" onClick={applySyncPlan}>Apply scene plan without image matching</button>
             <button className="sync-discard" onClick={()=>setSyncPlan([])}>Discard plan</button>
           </div>}
