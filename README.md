@@ -276,3 +276,7 @@ If you are another AI assistant continuing this repository:
 
 ## Repository
 https://github.com/juniorprincemhelem/StoryStudio
+
+## Undo and Redo behavior
+
+Undo and Redo record project edits rather than navigation or selection. Continuous edits such as dragging, resizing, sliders, and text entry are grouped into one history step after a short 500 ms pause. Discrete project changes are captured as one step. The history keeps up to 100 snapshots and stores media references and settings rather than duplicating audio or image bytes. A new edit after Undo clears Redo. Undo and Redo restore scene and character selections safely and keep the narration playhead aligned with the restored scene timing.
