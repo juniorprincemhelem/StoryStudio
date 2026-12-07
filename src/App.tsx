@@ -175,6 +175,19 @@ function App() {
     if (safeSceneId !== undefined) setActive(safeSceneId)
     const layerExists = snapshot.scenes.some(scene => scene.id === safeSceneId && (scene.characterLayers ?? []).some(layer => layer.id === selectedCharacterLayerId))
     if (!layerExists) setSelectedCharacterLayerId('')
+    const restoredDuration = snapshot.audioTrack?.duration ?? snapshot.scenes.reduce((sum, scene) => sum + scene.duration, 0)
+    const restoredTime = Math.max(0, Math.min(restoredDuration, playbackTime))
+    setPlaybackTime(restoredTime)
+    if (audioRef.current && snapshot.audioTrack) audioRef.current.currentTime = restoredTime
+    let elapsed = 0
+    for (let index = 0; index < snapshot.scenes.length; index++) {
+      const scene = snapshot.scenes[index]
+      if (restoredTime < elapsed + scene.duration || index === snapshot.scenes.length - 1) {
+        setActive(scene.id)
+        break
+      }
+      elapsed += scene.duration
+    }
   }
   function undoEdit() {
     flushPendingHistoryEdit()
