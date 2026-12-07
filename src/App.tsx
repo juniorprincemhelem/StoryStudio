@@ -702,7 +702,9 @@ function App() {
         setMatchProgress(`${retrying?'Retrying':'Matching'} batch ${batchNumber} of ${totalBatches}`)
         try {
           const prepared=await Promise.all(batch.map(makeAssetThumbnail))
-          const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:prepared,beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt}))})})
+          const first=imageAssets.findIndex(asset=>asset.id===batch[0].id)
+          const last=imageAssets.findIndex(asset=>asset.id===batch[batch.length-1].id)
+          const response=await fetch('/api/match-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:prepared,beats:syncPlan.map(({title,note,scriptExcerpt})=>({title,note,scriptExcerpt})),position:{first,last,total:imageAssets.length}})})
           const data=await response.json().catch(()=>({}))
           if(!response.ok) throw new Error(data.error || 'Could not match these images.')
           if(!Array.isArray(data.matches)) throw new Error('The image matcher returned an invalid result.')

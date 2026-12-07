@@ -11,6 +11,10 @@ export default async function handler(req: any, res: any) {
   if (assets.some((asset: any) => typeof asset.id !== 'string' || typeof asset.name !== 'string' || typeof asset.data !== 'string' || asset.data.length > 1800000)) {
     return res.status(400).json({ error: 'An image preview is invalid or too large. Try importing smaller images.' })
   }
+  const position = req.body?.position
+  const validPosition = position && Number.isInteger(position.first) && Number.isInteger(position.last) && Number.isInteger(position.total) && position.first >= 0 && position.first <= position.last && position.last < position.total && position.total <= 1000
+  const startPct = validPosition ? Math.round(position.first / position.total * 100) : 0
+  const endPct = validPosition ? Math.round((position.last + 1) / position.total * 100) : 0
   const parts: any[] = [{
     text: [
       'You are a documentary film editor matching a supplied sequence of existing still images to a narration storyboard.',
@@ -18,6 +22,7 @@ export default async function handler(req: any, res: any) {
       'Return ONLY JSON: {"matches":[{"imageIndex":0,"beatIndex":0,"reason":"short explanation of the visible match"}]}. Return exactly one match for every image and do not invent image contents.',
       'Keep the narration chronology: later images should generally map to later beats, but do not force a match that contradicts the visual. Multiple images may map to the same beat; a beat may have many images or none.',
       'If a filename is descriptive, use it only as supporting context; the actual image is the primary evidence.',
+      ...(validPosition ? ['POSITION HINT: These images are number ' + (position.first + 1) + ' to ' + (position.last + 1) + ' of ' + position.total + ' in the creator\'s intended story order. The beats are in chronological order, so these images most likely belong roughly ' + startPct + '% to ' + endPct + '% of the way through the beat list. Treat this as a soft prior only: if an image clearly shows something that belongs elsewhere, match it to what is visibly shown.'] : []),
       'NARRATION BEATS:', JSON.stringify(beats.map((beat: any, index: number) => ({ index, title: String(beat.title || '').slice(0, 100), note: String(beat.note || '').slice(0, 300), excerpt: String(beat.scriptExcerpt || '').slice(0, 220) }))),
       'IMAGE ORDER:', JSON.stringify(assets.map((asset: any, index: number) => ({ imageIndex: index, filename: asset.name }))),
     ].join('\n\n')
