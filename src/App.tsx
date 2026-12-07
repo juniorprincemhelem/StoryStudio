@@ -849,10 +849,35 @@ function App() {
         return { ...scene, id }
       })
       if (scenesWithIds.some((scene, index) => scene.id !== scenes[index].id)) setScenes(scenesWithIds)
+      const assistantAssets = assets.slice(0, 300).flatMap(asset => {
+        const kind = asset.kind === 'character' ? 'character'
+          : asset.type.startsWith('image/') ? 'image'
+          : asset.type.startsWith('audio/') ? 'audio'
+          : asset.type.startsWith('video/') ? 'video'
+          : null
+        return kind ? [{ id: asset.id, name: asset.name.slice(0, 120), kind }] : []
+      })
       const response = await fetch('/api/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, project, scenes: scenesWithIds.map(({id,title,duration,note}) => ({id,title,duration,note})) }),
+        body: JSON.stringify({
+          message,
+          project,
+          scenes: scenesWithIds.map(scene => ({
+            id: scene.id,
+            title: scene.title,
+            duration: scene.duration,
+            note: scene.note,
+            ...(scene.motion !== undefined && scene.motion !== null ? { motion: scene.motion } : {}),
+            ...(scene.motionAmount !== undefined && scene.motionAmount !== null ? { motionAmount: scene.motionAmount } : {}),
+            ...(scene.transitionIn !== undefined && scene.transitionIn !== null ? { transitionIn: scene.transitionIn } : {}),
+            ...(scene.shotFraming !== undefined && scene.shotFraming !== null ? { shotFraming: scene.shotFraming } : {}),
+            ...(scene.shotMotion !== undefined && scene.shotMotion !== null ? { shotMotion: scene.shotMotion } : {}),
+            ...(typeof scene.image === 'string' && assets.some(asset => asset.id === scene.image) ? { imageAssetId: scene.image } : {}),
+          })),
+          assets: assistantAssets,
+          beatCount: syncPlan.length,
+        }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'The assistant could not respond.')
