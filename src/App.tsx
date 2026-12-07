@@ -1,9 +1,9 @@
+import { initialScenes, PROJECT_STORAGE_KEY } from './constants'
 import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, EditAction, HistorySnapshot, SavedProject } from './types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
 
-const PROJECT_STORAGE_KEY = 'story-studio-project-v1'
 function loadSavedProject(): SavedProject | null {
   try {
     const raw = localStorage.getItem(PROJECT_STORAGE_KEY)
@@ -13,14 +13,7 @@ function loadSavedProject(): SavedProject | null {
     return saved
   } catch { return null }
 }
-const initialScenes: Scene[] = [
-  { id: 1, title: 'The quiet beginning', duration: 5, color: '#33465d', note: 'Establish the setting' },
-  { id: 2, title: 'Something in the shadows', duration: 7, color: '#5b3d48', note: 'Build suspense' },
-  { id: 3, title: 'A closer look', duration: 6, color: '#4c554b', note: 'Reveal the subject' },
-  { id: 4, title: 'The turning point', duration: 8, color: '#66513a', note: 'Main story beat' },
-]
-function App() {
-  const [scenes, setScenes] = useState<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
+e<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
   const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
   const historyPastRef = useRef<string[]>([])
