@@ -154,7 +154,7 @@ function App() {
     if (historyTimerRef.current) {
       clearTimeout(historyTimerRef.current)
       historyTimerRef.current = null
-      const latest = JSON.stringify({ scenes, project, scriptText, syncPlan, syncSummary, audioTrack: audioTrack ? { name: audioTrack.name, url: audioTrack.url, duration: audioTrack.duration } : null } satisfies HistorySnapshot)
+      const latest = JSON.stringify({ scenes, project, scriptText, syncPlan, syncSummary, audioTrack: audioTrack ? { name: audioTrack.name, url: audioTrack.url, duration: audioTrack.duration, peaks: audioTrack.peaks } : null } satisfies HistorySnapshot)
       if (lastHistorySnapshotRef.current !== latest && lastHistorySnapshotRef.current !== null) {
         historyPastRef.current = [...historyPastRef.current, lastHistorySnapshotRef.current].slice(-100)
         historyFutureRef.current = []
