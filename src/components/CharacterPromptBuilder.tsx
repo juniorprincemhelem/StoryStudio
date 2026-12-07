@@ -1,9 +1,4 @@
-interface CharacterPrompt {
-  backgroundHex: string
-  reason: string
-  avoidColors: string[]
-  prompt: string
-}
+import type { CharacterPrompt } from '../types'
 
 interface Props {
   characterDescription: string

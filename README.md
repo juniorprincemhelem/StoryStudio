@@ -218,7 +218,16 @@ No bones, skinning, mesh deformation, skeletal puppet system, or background-remo
 ### Main project files
 | File | Responsibility |
 |---|---|
-| src/App.tsx | Main editor, project state, media handling, script workflow, image matching, playback, character layers and workspace tabs |
+| src/App.tsx | Editor state and composition; coordinates workspace panels, project state, media, script, image matching and playback |
+| src/types.ts | Shared TypeScript types for scenes, character layers, keyframes, sync data, history, saved projects and character prompts |
+| src/constants.ts | Initial scene data and project local-storage key |
+| src/storage.ts | Loading saved project data and opening the browser media database |
+| src/utils/animation.ts | Character transform interpolation at a given scene time |
+| src/utils/audio.ts | Narration audio pause detection |
+| src/utils/pacing.ts | Scene pacing calculations |
+| src/utils/time.ts | Time formatting helper |
+| src/components/AssistantPanel.tsx | AI assistant panel for prompts, proposed edits and applying or discarding changes |
+| src/components/CharacterPromptBuilder.tsx | Character description/style form and generated prompt/background recommendation |
 | src/CharacterCutout.tsx | Browser-native flood-fill cutout, sampling, manual edge repair, and transparent PNG save |
 | src/cutout.css | Responsive styling for the cutout workspace |
 | src/styles.css | Editor and workspace styling |
