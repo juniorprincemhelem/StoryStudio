@@ -18,6 +18,15 @@ function App() {
   const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
   const [exportOpen, setExportOpen] = useState(false)
+  const [aspect, setAspect] = useState<'16:9' | '9:16' | '1:1'>(() => {
+    try {
+      const storedAspect = localStorage.getItem('story-studio-aspect')
+      if (storedAspect === '16:9' || storedAspect === '9:16' || storedAspect === '1:1') return storedAspect
+    } catch (error) {
+      console.error('Could not read StoryStudio aspect setting:', error)
+    }
+    return '16:9'
+  })
   const historyPastRef = useRef<string[]>([])
   const historyFutureRef = useRef<string[]>([])
   const lastHistorySnapshotRef = useRef<string | null>(null)
@@ -90,6 +99,13 @@ function App() {
   const sceneLocalTime = Math.max(0, playbackTime - sceneStartTime)
   const selectedCharacterTransform = selectedCharacterLayer ? getCharacterTransformAtTime(selectedCharacterLayer, sceneLocalTime) : null
   const selectedLook = [...(selectedCharacterLayer?.lookKeyframes ?? [])].filter(item => item.time <= sceneLocalTime).sort((a,b) => a.time-b.time).at(-1)?.direction ?? 'center'
+  useEffect(() => {
+    try {
+      localStorage.setItem('story-studio-aspect', aspect)
+    } catch (error) {
+      console.error('Could not save StoryStudio aspect setting:', error)
+    }
+  }, [aspect])
   useEffect(()=>{
     try {
       const saved: SavedProject = { characterRigSchemaVersion: 1, scenes, active, project, scriptText, syncPlan, syncSummary }
@@ -900,11 +916,11 @@ function App() {
         <div className="storage-card"><Sparkles size={16}/><div><strong>Your creative space</strong><p>Projects are stored in this browser for now.</p></div></div>
       </aside>
       <section className="editor-area">
-        <div className="editor-toolbar"><div className="breadcrumbs">Projects <span>/</span> <strong>{project || 'Untitled story'}</strong></div><div className="toolbar-right"><div className="history-actions"><button type="button" className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo} onClick={undoEdit}><Undo2 size={16}/></button><button type="button" className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!canRedo} onClick={redoEdit}><Redo2 size={16}/></button></div><span className="ratio-pill">16:9 <ChevronDown size={12}/></span><span className="quality-pill">1080p</span><button className="icon-btn"><MoreHorizontal size={18}/></button></div></div>
+        <div className="editor-toolbar"><div className="breadcrumbs">Projects <span>/</span> <strong>{project || 'Untitled story'}</strong></div><div className="toolbar-right"><div className="history-actions"><button type="button" className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo} onClick={undoEdit}><Undo2 size={16}/></button><button type="button" className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!canRedo} onClick={redoEdit}><Redo2 size={16}/></button></div><label className="ratio-pill" style={{ position: 'relative', cursor: 'pointer' }}><select aria-label="Aspect ratio" value={aspect} onChange={event => setAspect(event.target.value as '16:9' | '9:16' | '1:1')} style={{ appearance: 'none', border: 0, outline: 'none', padding: 0, paddingRight: 13, background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer' }}><option value="16:9">16:9 Landscape</option><option value="9:16">9:16 Vertical</option><option value="1:1">1:1 Square</option></select><ChevronDown size={12} style={{ position: 'absolute', right: 7, pointerEvents: 'none' }}/></label><span className="quality-pill">720p</span><button className="icon-btn"><MoreHorizontal size={18}/></button></div></div>
         <div className="canvas-wrap">
           <div className="canvas-topline"><div><span className="live-dot"/> PREVIEW <span className="muted">· Scene {scenes.findIndex(s=>s.id===active)+1} of {scenes.length}</span></div><button className="icon-btn"><MonitorPlay size={16}/></button></div>
-          <div className="preview-stage" onPointerMove={event=>{moveCharacterDrag(event);moveEyeDrag(event)}} onPointerUp={endCharacterDrag} onPointerCancel={endCharacterDrag} style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`}}>
-            {currentImage ? <img key={`${current?.id}-${current?.transitionIn}`} className={`preview-motion transition-${current?.transitionIn || 'cut'}${current?.motion && current.motion!=='none' ? ` motion-${current.motion}` : ''}`} style={{'--motion-duration': `${current?.duration || 5}s`, '--motion-amount': `${current?.motionAmount ?? 12}%`, animationPlayState: playing ? 'running' : 'paused'} as React.CSSProperties} src={currentImage.url} alt={current?.title}/> : (!currentCharacterLayers.length ? <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import a background or add a character PNG</span></div> : null)}
+          <div className="preview-stage" onPointerMove={event=>{moveCharacterDrag(event);moveEyeDrag(event)}} onPointerUp={endCharacterDrag} onPointerCancel={endCharacterDrag} style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`, aspectRatio: aspect === '16:9' ? '16 / 9' : aspect === '9:16' ? '9 / 16' : '1 / 1', width: aspect === '16:9' ? '100%' : aspect === '9:16' ? 'min(100%, 34.9vh)' : 'min(100%, 62vh)', marginInline: aspect === '16:9' ? undefined : 'auto'}}>
+            {currentImage ? <img key={`${current?.id}-${current?.transitionIn}`} className={`preview-motion transition-${current?.transitionIn || 'cut'}${current?.motion && current.motion!=='none' ? ` motion-${current.motion}` : ''}`} style={{'--motion-duration': `${current?.duration || 5}s`, '--motion-amount': `${current?.motionAmount ?? 12}%`, animationPlayState: playing ? 'running' : 'paused', objectFit: 'cover'} as React.CSSProperties} src={currentImage.url} alt={current?.title}/> : (!currentCharacterLayers.length ? <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import a background or add a character PNG</span></div> : null)}
             {currentCharacterLayers.map(layer => { const {id,assetId,flipX,eyeLayers,blink,asset} = layer; const transform = getCharacterTransformAtTime(layer, sceneLocalTime); const layerLook = getLayerLookDirection(layer); return asset?.url ? <div key={id} className={`character-layer-preview${selectedCharacterLayerId===id ? ' selected-character-layer' : ''}`} onPointerDown={event=>beginCharacterDrag(event,{...layer,...transform},event.currentTarget.parentElement as HTMLDivElement)} style={{left:`${transform.x}%`,top:`${transform.y}%`,width:`${28*transform.scale/100}%`,height:"100%",transform:`translate(-50%,-50%) rotate(${transform.rotation}deg) scaleX(${flipX?-1:1})`}}><img src={asset.url} alt={asset.name} draggable={false}/>{(eyeLayers ?? []).map(eye=><div key={eye.id} className={`character-eye eye-${eye.style}${blinkStates[id] && blink?.enabled !== false ? ' eye-blinking' : ''}`} onPointerDown={event=>beginEyeDrag(event,id,eye,event.currentTarget.closest('.preview-stage') as HTMLDivElement)} style={{left:`${eye.x}%`,top:`${eye.y}%`,width:`${eye.width}%`,height:`${eye.height}%`,transform:`translate(-50%,-50%) rotate(${eye.rotation}deg)`,'--look-x':(layerLook==='left'?-22:layerLook==='right'?22:0)+'%','--look-y':(layerLook==='up'?-22:layerLook==='down'?22:0)+'%','--blink-duration':`${blink?.durationSeconds ?? 0.12}s`} as React.CSSProperties}><span className="eye-pupil"/></div>)}</div> : null })}
             <div className="preview-label">SCENE {String(scenes.findIndex(s=>s.id===active)+1).padStart(2,'0')}</div>
           </div>
@@ -1020,7 +1036,7 @@ function App() {
       narrationUrl={audioTrack?.url ?? null}
       narrationName={audioTrack?.name ?? null}
       narrationDuration={audioTrack?.duration ?? null}
-      defaultAspect="16:9"
+      defaultAspect={aspect}
     />
     <footer className="statusbar"><span><span className="status-dot"/> All changes saved locally</span><span>STORYSTUDIO <b>0.1.0</b></span></footer>
   </div>
