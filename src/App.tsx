@@ -1,6 +1,7 @@
 import { initialScenes, PROJECT_STORAGE_KEY } from './constants'
 import { AssistantPanel } from './components/AssistantPanel'
 import { CharacterPromptBuilder } from './components/CharacterPromptBuilder'
+import { ExportDialog } from './components/ExportDialog'
 import { loadSavedProject, openMediaDatabase } from './storage'
 import { getCharacterTransformAtTime } from './utils/animation'
 import { detectAudioPauses } from './utils/audio'
@@ -16,6 +17,7 @@ function App() {
   const [scenes, setScenes] = useState<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
   const [active, setActive] = useState(() => loadSavedProject()?.active ?? 1)
   const [project, setProject] = useState(() => loadSavedProject()?.project ?? 'Untitled story')
+  const [exportOpen, setExportOpen] = useState(false)
   const historyPastRef = useRef<string[]>([])
   const historyFutureRef = useRef<string[]>([])
   const lastHistorySnapshotRef = useRef<string | null>(null)
@@ -883,7 +885,7 @@ function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-icon"><Film size={19}/></div><span>story<span className="brand-accent">studio</span></span><span className="beta">BETA</span></div>
       <div className="project-name"><input value={project} onChange={e=>setProject(e.target.value)} aria-label="Project name"/><ChevronDown size={14}/></div>
-      <div className="top-actions"><span className="saved"><span/> Saved locally</span><button className="icon-btn" title="Settings"><Settings2 size={17}/></button><button className="export-btn" onClick={()=>alert('Video export is the next build milestone. Your scenes and imported assets are ready.')}>Export video <ChevronDown size={14}/></button></div>
+      <div className="top-actions"><span className="saved"><span/> Saved locally</span><button className="icon-btn" title="Settings"><Settings2 size={17}/></button><button className="export-btn" onClick={()=>setExportOpen(true)}>Export video <ChevronDown size={14}/></button></div>
     </header>
     <main className="workspace">
       <aside className="left-panel">
@@ -1010,6 +1012,16 @@ function App() {
         />
       </aside>
     </main>
+    <ExportDialog
+      open={exportOpen}
+      onClose={() => setExportOpen(false)}
+      scenes={scenes}
+      assets={assets}
+      narrationUrl={audioTrack?.url ?? null}
+      narrationName={audioTrack?.name ?? null}
+      narrationDuration={audioTrack?.duration ?? null}
+      defaultAspect="16:9"
+    />
     <footer className="statusbar"><span><span className="status-dot"/> All changes saved locally</span><span>STORYSTUDIO <b>0.1.0</b></span></footer>
   </div>
 }
