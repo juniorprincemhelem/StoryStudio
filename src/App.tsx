@@ -699,8 +699,9 @@ function App() {
     if(!context) throw new Error('Could not prepare image previews.')
     if(neutralBackground){context.fillStyle='#4b4b4b';context.fillRect(0,0,canvas.width,canvas.height)}
     context.drawImage(bitmap,0,0,canvas.width,canvas.height)
+    const aspectRatio=bitmap.width/bitmap.height
     bitmap.close()
-    return {id:asset.id,name:asset.name,mimeType:'image/jpeg',data:canvas.toDataURL('image/jpeg',0.72).split(',')[1]}
+    return {id:asset.id,name:asset.name,mimeType:'image/jpeg',data:canvas.toDataURL('image/jpeg',0.72).split(',')[1],aspectRatio}
   }
   async function matchFlowImages() {
     const imageAssets=assets.filter(asset=>asset.type.startsWith('image/') && asset.kind !== 'character')
@@ -804,7 +805,8 @@ function App() {
       const response=await fetch('/api/cast-scenes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
         beats:syncPlan.map((beat,index)=>({index,title:beat.title,note:beat.note,scriptExcerpt:beat.scriptExcerpt,duration:beat.duration})),
         backgrounds:backgroundThumbnails.map(item=>({id:item.id,name:item.name,thumbnail:'data:image/jpeg;base64,'+item.data})),
-        characters:characterThumbnails.map(item=>({id:item.id,name:item.name,thumbnail:'data:image/jpeg;base64,'+item.data})),
+        frameAspect:aspect,
+        characters:characterThumbnails.map(item=>({id:item.id,name:item.name,thumbnail:'data:image/jpeg;base64,'+item.data,aspectRatio:Number.isFinite(item.aspectRatio) ? item.aspectRatio : undefined})),
         instructions:castInstructions.slice(0,1000),
       })})
       const data=await response.json().catch(()=>({}))

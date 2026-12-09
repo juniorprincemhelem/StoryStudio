@@ -66,8 +66,23 @@ export default async function handler(req: any, res: any) {
     }
     return [{ id, name, thumbnail }]
   })
+  const frameAspectValue = req.body?.frameAspect ?? '16:9'
+  if (frameAspectValue !== '16:9' && frameAspectValue !== '9:16' && frameAspectValue !== '1:1') {
+    return res.status(400).json({ error: 'Frame aspect must be 16:9, 9:16, or 1:1.' })
+  }
+  const frameAspect: '16:9' | '9:16' | '1:1' = frameAspectValue
   const backgrounds = normalizeAssets(rawBackgrounds, 40, 'background')
-  const characters = normalizeAssets(rawCharacters, 20, 'character')
+  const characters = rawCharacters.slice(0, 20).flatMap((asset: any) => {
+    const normalized = normalizeAssets([asset], 1, 'character')[0]
+    if (!normalized) return []
+    if (asset.aspectRatio === undefined || asset.aspectRatio === null) return [normalized]
+    const aspectRatio = Number(asset.aspectRatio)
+    if (!Number.isFinite(aspectRatio) || aspectRatio <= 0 || aspectRatio > 20) {
+      inputWarnings.push('A character with an invalid aspect ratio was sent without aspect guidance.')
+      return [normalized]
+    }
+    return [{ ...normalized, aspectRatio }]
+  })
   if (!backgrounds.length && !characters.length) {
     return res.status(400).json({ error: 'Add at least one valid background or character thumbnail before casting scenes.' })
   }
@@ -81,6 +96,7 @@ export default async function handler(req: any, res: any) {
       'Backgrounds MAY and SHOULD be reused across many beats. Keep visual continuity: keep the same background for consecutive beats unless the location or mood of the story clearly changes.',
       'Characters appear only when the narration or story involves them; at most 3 per beat. The same character should stay on the same side of the frame across consecutive beats unless the story moves them.',
       'Place each character with x and y as percentages of the frame (centre of the character), a scale percentage, and flipX if it should face the other way. Keep characters inside the safe area (x 12-88, y 45-90) and away from the middle where captions will go.',
+      `A character's on-screen width equals 28% of the frame width multiplied by scale/100. So scale 100 = 28% of the frame width. The main character should be clearly visible: choose scale about 90-130 for 16:9 (25-36% of the width), about 140-200 for 9:16 (39-56% of the width), and about 100-150 for 1:1. Secondary characters should be about 60-80% of the main character's size. Do NOT go below 50 unless the story clearly needs the character to look tiny or far away. A tall narrow character (aspectRatio well below 1) can use a larger scale; a wide one a smaller scale. Frame shape: ${frameAspect}.`,
       'Never rewrite, shorten or reorder the narration; this step only chooses visuals.',
       'If the creator\'s instructions conflict with these rules about assets, the supplied assets and ids still win.',
       'Return ONLY JSON: { "casts": [ { "beatIndex": number, "backgroundId": string | null, "characters": [ { "assetId": string, "x": number, "y": number, "scale": number, "flipX": boolean } ], "reason": string } ], "summary": string }.',
@@ -90,7 +106,7 @@ export default async function handler(req: any, res: any) {
       'AVAILABLE BACKGROUNDS (each image follows its label):',
       JSON.stringify(backgrounds.map((asset: any) => ({ id: asset.id, name: asset.name }))),
       'AVAILABLE CHARACTERS (each image follows its label):',
-      JSON.stringify(characters.map((asset: any) => ({ id: asset.id, name: asset.name }))),
+      JSON.stringify(characters.map((asset: any) => ({ id: asset.id, name: asset.name, aspectRatio: asset.aspectRatio ?? null }))),
       instructions ? 'CREATOR INSTRUCTIONS:\n' + instructions : 'CREATOR INSTRUCTIONS: None.',
     ].join('\n\n')
   }]
@@ -197,7 +213,7 @@ export default async function handler(req: any, res: any) {
       const x = Math.max(5, Math.min(95, xValue))
       const y = Math.max(5, Math.min(95, yValue))
       const rawScale = typeof character.scale === 'number' ? character.scale : Number.NaN
-      const scale = Number.isFinite(rawScale) ? Math.max(10, Math.min(300, rawScale)) : 100
+      const scale = Number.isFinite(rawScale) ? Math.max(30, Math.min(400, rawScale)) : 110
       const flipX = typeof character.flipX === 'boolean' ? character.flipX : false
       if (x !== xValue || y !== yValue || scale !== rawScale || typeof character.flipX !== 'boolean') {
         warnings.push('A character placement value was clamped or defaulted.')
