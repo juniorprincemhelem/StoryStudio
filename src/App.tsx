@@ -16,6 +16,22 @@ import { describeAction } from './utils/describeAction'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
+function previewAnimation(transition: string | null | undefined, motion: string | null | undefined, durationSeconds: number): string | undefined {
+  const parts: string[] = []
+  if (transition === 'fade') parts.push('sceneFadeIn .55s ease-out both')
+  else if (transition === 'dissolve') parts.push('sceneDissolveIn .7s ease-out both')
+  const keyframes: Record<string, string> = {
+    'zoom-in': 'storyZoomIn',
+    'zoom-out': 'storyZoomOut',
+    'pan-left': 'storyPanLeft',
+    'pan-right': 'storyPanRight',
+    float: 'storyFloat',
+  }
+  const name = motion ? keyframes[motion] : undefined
+  if (name) parts.push(`${name} ${durationSeconds}s ease-in-out infinite alternate`)
+  return parts.length ? parts.join(', ') : undefined
+}
+
 
 function App() {
   const [scenes, setScenes] = useState<Scene[]>(() => loadSavedProject()?.scenes ?? initialScenes)
@@ -1155,7 +1171,7 @@ function App() {
         <div className="canvas-wrap">
           <div className="canvas-topline"><div><span className="live-dot"/> PREVIEW <span className="muted">· Scene {scenes.findIndex(s=>s.id===active)+1} of {scenes.length}</span></div><button className="icon-btn"><MonitorPlay size={16}/></button></div>
           <div className="preview-stage" onPointerMove={event=>{moveCharacterDrag(event);moveEyeDrag(event)}} onPointerUp={endCharacterDrag} onPointerCancel={endCharacterDrag} style={{background: current?.image ? '#111' : `radial-gradient(ellipse at 50% 45%, ${current?.color} 0%, #151923 72%)`, aspectRatio: aspect === '16:9' ? '16 / 9' : aspect === '9:16' ? '9 / 16' : '1 / 1', width: aspect === '16:9' ? '100%' : aspect === '9:16' ? 'min(100%, 34.9vh)' : 'min(100%, 62vh)', marginInline: aspect === '16:9' ? undefined : 'auto'}}>
-            {currentImage ? <img key={`${current?.id}-${current?.transitionIn}`} className={`preview-motion transition-${current?.transitionIn || 'cut'}${current?.motion && current.motion!=='none' ? ` motion-${current.motion}` : ''}`} style={{'--motion-duration': `${current?.duration || 5}s`, '--motion-amount': `${current?.motionAmount ?? 12}`, animationPlayState: playing ? 'running' : 'paused', objectFit: 'cover'} as React.CSSProperties} src={currentImage.url} alt={current?.title}/> : (!currentCharacterLayers.length ? <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import a background or add a character PNG</span></div> : null)}
+            {currentImage ? <img key={`${current?.id}-${current?.transitionIn}`} className={`preview-motion transition-${current?.transitionIn || 'cut'}${current?.motion && current.motion!=='none' ? ` motion-${current.motion}` : ''}`} style={{'--motion-duration': `${current?.duration || 5}s`, '--motion-amount': `${current?.motionAmount ?? 12}`, animation: previewAnimation(current?.transitionIn, current?.motion, current?.duration || 5), animationPlayState: playing ? 'running' : 'paused', objectFit: 'cover'} as React.CSSProperties} src={currentImage.url} alt={current?.title}/> : (!currentCharacterLayers.length ? <div className="preview-placeholder"><div className="placeholder-orbit"/><Film size={36}/><strong>{current?.title}</strong><span>Import a background or add a character PNG</span></div> : null)}
             {currentCharacterLayers.map(layer => { const {id,assetId,flipX,eyeLayers,blink,asset} = layer; const transform = getCharacterTransformAtTime(layer, sceneLocalTime); const layerLook = getLayerLookDirection(layer); return asset?.url ? <div key={id} className={`character-layer-preview${selectedCharacterLayerId===id ? ' selected-character-layer' : ''}`} onPointerDown={event=>beginCharacterDrag(event,{...layer,...transform},event.currentTarget.parentElement as HTMLDivElement)} style={{left:`${transform.x}%`,top:`${transform.y}%`,width:`${28*transform.scale/100}%`,height:"100%",transform:`translate(-50%,-50%) rotate(${transform.rotation}deg) scaleX(${flipX?-1:1})`}}><img src={asset.url} alt={asset.name} draggable={false}/>{(eyeLayers ?? []).map(eye=><div key={eye.id} className={`character-eye eye-${eye.style}${blinkStates[id] && blink?.enabled !== false ? ' eye-blinking' : ''}`} onPointerDown={event=>beginEyeDrag(event,id,eye,event.currentTarget.closest('.preview-stage') as HTMLDivElement)} style={{left:`${eye.x}%`,top:`${eye.y}%`,width:`${eye.width}%`,height:`${eye.height}%`,transform:`translate(-50%,-50%) rotate(${eye.rotation}deg)`,'--look-x':(layerLook==='left'?-22:layerLook==='right'?22:0)+'%','--look-y':(layerLook==='up'?-22:layerLook==='down'?22:0)+'%','--blink-duration':`${blink?.durationSeconds ?? 0.12}s`} as React.CSSProperties}><span className="eye-pupil"/></div>)}</div> : null })}
             <div className="preview-label">SCENE {String(scenes.findIndex(s=>s.id===active)+1).padStart(2,'0')}</div>
           </div>
