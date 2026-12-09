@@ -42,7 +42,7 @@ export default async function handler(req: any, res: any) {
     '{"type":"add_scene","afterSceneId":1,"title":"New scene","duration":5,"note":"Scene direction"}',
     '{"type":"delete_scene","sceneId":1}',
     '{"type":"move_scene","sceneId":2,"afterSceneId":1}',
-    'Motion values: none, zoom-in, zoom-out, pan-left, pan-right, float. Motion amount is 4 to 24. Transition values: cut, dissolve, fade. Durations are 1 to 600 seconds. Scene titles are max 160 chars; notes are max 500 chars.',
+    'Motion values: none, zoom-in, zoom-out, pan-left, pan-right, float. Motion amount (optional, 4 to 24) is how many percent the camera zooms over the scene: 12 is the default and is subtle, 16 to 20 is clearly visible, 24 is dramatic. Only include amount when the creator asks for a stronger or weaker move; otherwise omit it so the default is kept. Transition values: cut, dissolve, fade. Durations are 1 to 600 seconds. Scene titles are max 160 chars; notes are max 500 chars.',
     'SCENE AND ASSET ID RULES: Use only scene ids from validSceneIds for sceneId and non-null afterSceneId values. Use only asset ids from supplied assets. assign_scene_image may ONLY use assets whose kind is image (never character, audio, or video). afterSceneId may be null where its action shape permits it; null means the start of the scene order. Never invent IDs.',
     'Only include actions the creator explicitly asked for or clearly approved. Advice-only requests return an empty actions array. Never claim an action was already applied. Keep reply useful and concise.',
     '',
