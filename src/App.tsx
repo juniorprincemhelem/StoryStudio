@@ -3,6 +3,7 @@ import { AssistantPanel } from './components/AssistantPanel'
 import { CharacterPromptBuilder } from './components/CharacterPromptBuilder'
 import { ExportDialog } from './components/ExportDialog'
 import { CastPanel } from './components/CastPanel'
+import { ChromaKeyDialog } from './components/ChromaKeyDialog'
 import type { CastResult } from './components/CastPanel'
 import { loadSavedProject, openMediaDatabase } from './storage'
 import { getCharacterTransformAtTime } from './utils/animation'
@@ -86,6 +87,8 @@ function App() {
   const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const characterInputRef = useRef<HTMLInputElement>(null)
+  const chromaInputRef = useRef<HTMLInputElement>(null)
+  const [chromaQueue, setChromaQueue] = useState<File[]>([])
   const characterDragRef = useRef<{layerId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number;keyframeTime:number}|null>(null)
   const eyeDragRef = useRef<{layerId:string;eyeId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number}|null>(null)
   const current = scenes.find(s => s.id === active) ?? scenes[0]
@@ -395,31 +398,42 @@ function App() {
     const audio=selected.find(file=>file.type.startsWith('audio/'))
     if(audio)void analyseAudio(audio).catch(error=>{setAudioStatus(error instanceof Error?error.message:'Could not save narration');setAssistantReply(error instanceof Error?error.message:'Could not read this audio file.')})
   }
+  async function saveCharacterAsset(blob: Blob, name: string) {
+    const db = await openMediaDatabase()
+    try {
+      const id = 'character-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+      const png = new File([blob], name, { type: 'image/png' })
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('images', 'readwrite')
+        tx.objectStore('images').put({ id, blob: png, name, type: 'image/png', kind: 'character' }, id)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error || new Error('Character PNG could not be saved.'))
+        tx.onabort = () => reject(tx.error || new Error('Character PNG import was interrupted.'))
+      })
+      const asset = { id, name, url: URL.createObjectURL(png), type: 'image/png', kind: 'character' as const }
+      setAssets(existing => [...existing, asset])
+      setSelectedCharacterAssetId(id)
+      return asset
+    } finally { db.close() }
+  }
   async function importCharacterFiles(files: FileList | null) {
     if (!files?.length) return
     const pngs = Array.from(files).filter(file => file.type === 'image/png' || file.name.toLowerCase().endsWith('.png'))
     if (!pngs.length) { setAssistantReply('Please choose a transparent PNG character image.'); return }
-    let db: IDBDatabase | undefined
     try {
-      db = await openMediaDatabase()
-      const imported = await Promise.all(pngs.map(async (file, index) => {
-        const id = 'character-' + Date.now() + '-' + index + '-' + Math.random().toString(36).slice(2, 8)
-        const png = file.type === 'image/png' ? file : new File([file], file.name, { type: 'image/png' })
-        await new Promise<void>((resolve, reject) => {
-          const tx = db!.transaction('images', 'readwrite')
-          tx.objectStore('images').put({ id, blob: png, name: file.name, type: 'image/png', kind: 'character' }, id)
-          tx.oncomplete = () => resolve()
-          tx.onerror = () => reject(tx.error || new Error('Character PNG could not be saved.'))
-          tx.onabort = () => reject(tx.error || new Error('Character PNG import was interrupted.'))
-        })
-        return { id, name: file.name, url: URL.createObjectURL(png), type: 'image/png', kind: 'character' as const }
-      }))
-      setAssets(existing => [...existing, ...imported])
-      setSelectedCharacterAssetId(imported[0]?.id ?? '')
+      const imported = await Promise.all(pngs.map(file => saveCharacterAsset(file, file.name)))
       setAssistantReply(`${imported.length} character PNG${imported.length === 1 ? '' : 's'} imported. Original PNG bytes and transparency are preserved.`)
     } catch (error) { setAssistantReply(error instanceof Error ? error.message : 'Could not import character PNG.') }
-    finally { db?.close(); if (characterInputRef.current) characterInputRef.current.value = '' }
+    finally { if (characterInputRef.current) characterInputRef.current.value = '' }
   }
+  function openChromaKeyFiles(files: FileList | null) {
+    if (!files?.length) return
+    const accepted = Array.from(files).filter(file => ['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
+    if (!accepted.length) { setAssistantReply('Choose PNG, JPEG or WebP images.'); return }
+    setChromaQueue(accepted)
+    if (chromaInputRef.current) chromaInputRef.current.value = ''
+  }
+
   function seekToSceneTime(time: number) {
     const next = sceneStartTime + Math.max(0, Math.min(current?.duration ?? 0, time))
     if (audioTrack && audioRef.current) { audioRef.current.currentTime = next; syncToAudioTime(next) }
@@ -1069,6 +1083,8 @@ function App() {
           <p className="rig-intro">Import a ready transparent PNG, add it over the selected scene background, then drag it in the preview or fine-tune its transforms below. PNG transparency is preserved.</p>
           <button type="button" className="upload-zone character-upload" onClick={()=>characterInputRef.current?.click()}><Upload size={20}/><strong>Import transparent PNG</strong><span>Original PNG stored in this browser · no JPEG conversion</span></button>
           <input ref={characterInputRef} type="file" accept="image/png,.png" multiple hidden onChange={event=>void importCharacterFiles(event.target.files)}/>
+          <button type="button" className="upload-zone character-upload" onClick={()=>chromaInputRef.current?.click()}><Upload size={20}/><strong>Upload on green screen (remove background)</strong><span>Key out green, preview edges, then save as a transparent PNG</span></button>
+          <input ref={chromaInputRef} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={event=>openChromaKeyFiles(event.target.files)}/>
           <div className="field"><label>Character asset</label><select className="motion-select" value={selectedCharacterAssetId} onChange={event=>setSelectedCharacterAssetId(event.target.value)}><option value="">Choose an imported character…</option>{assets.filter(asset=>asset.kind==='character').map(asset=><option key={asset.id} value={asset.id}>{asset.name}</option>)}</select></div>
           <button type="button" className="sync-apply" disabled={!assets.some(asset=>asset.id===selectedCharacterAssetId&&asset.kind==='character')} onClick={addCharacterLayer}><Plus size={14}/> Add character to this scene</button>
           <div className="character-layer-list"><div className="section-label">THIS SCENE · {(current?.characterLayers ?? []).length} LAYERS</div>
@@ -1121,6 +1137,7 @@ function App() {
         />
       </aside>
     </main>
+    {chromaQueue.length > 0 && <ChromaKeyDialog files={chromaQueue} onAdd={saveCharacterAsset} onClose={()=>setChromaQueue([])} />}
     <ExportDialog
       open={exportOpen}
       onClose={() => setExportOpen(false)}
