@@ -8,6 +8,8 @@ import { getPacing } from './utils/pacing'
 import { smoothBeatOrder } from './utils/order'
 import { time } from './utils/time'
 import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, Asset, EditAction, HistorySnapshot, SavedProject } from './types'
+import type { AssistantLogEntry, AssistantUndoState } from './utils/assistantLog'
+import { describeAction } from './utils/describeAction'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
@@ -73,6 +75,9 @@ function App() {
   const [assistantReply, setAssistantReply] = useState('')
   const [assistantBusy, setAssistantBusy] = useState(false)
   const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
+  const [assistantLog, setAssistantLog] = useState<AssistantLogEntry[]>([])
+  const [geminiUndo, setGeminiUndo] = useState<AssistantUndoState | null>(null)
+  const canUndoGemini = useMemo(() => geminiUndo !== null && JSON.stringify(scenes) === geminiUndo.afterKey, [geminiUndo, scenes])
   const inputRef = useRef<HTMLInputElement>(null)
   const characterInputRef = useRef<HTMLInputElement>(null)
   const characterDragRef = useRef<{layerId:string;pointerId:number;startX:number;startY:number;originX:number;originY:number;width:number;height:number;keyframeTime:number}|null>(null)
@@ -896,21 +901,27 @@ function App() {
       setAssistantBusy(false)
     }
   }
-  function applyActions(actions: EditAction[]): { applied: number; skipped: number; ok: boolean } {
+  function applyActions(actions: EditAction[], source: 'auto' | 'manual'): { applied: number; skipped: number; ok: boolean } {
     if (!actions.length) return { applied: 0, skipped: 0, ok: false }
     const originalScenes = scenesRef.current
     const originalActive = activeRef.current
     const currentAssets = assetsRef.current
     const originalActiveIndex = Math.max(0, originalScenes.findIndex(scene => scene.id === originalActive))
     let workingScenes = [...originalScenes]
+    const log: AssistantLogEntry[] = []
     let applied = 0
     let skipped = 0
     let nextSceneId = Math.max(0, ...workingScenes.map(scene => scene.id)) + 1
+    const skip = (text: string) => {
+      skipped++
+      log.push({ status: 'skipped', text: `${text} — not applied (target not found or invalid)` })
+    }
 
     for (const action of actions) {
+      const text = describeAction(action, workingScenes, currentAssets)
       if (action.type === 'add_scene') {
         if (action.afterSceneId !== null && !workingScenes.some(scene => scene.id === action.afterSceneId)) {
-          skipped++
+          skip(text)
           continue
         }
         const newId = nextSceneId++
@@ -924,12 +935,13 @@ function App() {
         const insertAt = action.afterSceneId === null ? 0 : workingScenes.findIndex(scene => scene.id === action.afterSceneId) + 1
         workingScenes.splice(insertAt, 0, newScene)
         applied++
+        log.push({ status: 'applied', text })
         continue
       }
 
       const targetIndex = workingScenes.findIndex(scene => scene.id === action.sceneId)
       if (targetIndex < 0) {
-        skipped++
+        skip(text)
         continue
       }
 
@@ -946,7 +958,7 @@ function App() {
       } else if (action.type === 'assign_scene_image') {
         const asset = currentAssets.find(item => item.id === action.assetId && item.type.startsWith('image/') && item.kind !== 'character')
         if (!asset) {
-          skipped++
+          skip(text)
           continue
         }
         // Match assignImageToScene(): store the selected media id in Scene.image.
@@ -955,11 +967,11 @@ function App() {
         workingScenes.splice(targetIndex, 1)
       } else if (action.type === 'move_scene') {
         if (action.afterSceneId !== null && !workingScenes.some(scene => scene.id === action.afterSceneId)) {
-          skipped++
+          skip(text)
           continue
         }
         if (action.afterSceneId === action.sceneId) {
-          skipped++
+          skip(text)
           continue
         }
         const [movingScene] = workingScenes.splice(targetIndex, 1)
@@ -967,6 +979,7 @@ function App() {
         workingScenes.splice(insertAt, 0, movingScene)
       }
       applied++
+      log.push({ status: 'applied', text })
     }
 
     if (workingScenes.length === 0) {
@@ -977,14 +990,27 @@ function App() {
     const nextActive = workingScenes.some(scene => scene.id === originalActive)
       ? originalActive
       : workingScenes[Math.min(originalActiveIndex, workingScenes.length - 1)].id
+    if (applied > 0) {
+      setGeminiUndo({ before: originalScenes, beforeActive: originalActive, afterKey: JSON.stringify(workingScenes), label: `${applied} change${applied === 1 ? '' : 's'}` })
+    }
+    setAssistantLog(log)
     setScenes(workingScenes)
     setActive(nextActive)
     setPendingChanges([])
-    setAssistantReply(reply => reply + `\n\nChanges applied to your timeline. ${applied} applied; ${skipped} skipped.`)
+    setAssistantReply(reply => reply + `\n\n${source === 'auto' ? 'Applied automatically' : 'Changes applied'}. ${applied} applied; ${skipped} skipped.`)
     return { applied, skipped, ok: true }
   }
   function applyAssistantChanges() {
-    applyActions(pendingChanges)
+    applyActions(pendingChanges, 'manual')
+  }
+  function undoGeminiEdit() {
+    if (!geminiUndo || !canUndoGemini) return
+    const safeActive = geminiUndo.before.some(scene => scene.id === geminiUndo.beforeActive) ? geminiUndo.beforeActive : geminiUndo.before[0]?.id
+    setScenes(geminiUndo.before)
+    if (safeActive !== undefined) setActive(safeActive)
+    setAssistantLog([{ status: 'info', text: `Undid Gemini’s last edit (${geminiUndo.label}).` }])
+    setAssistantReply('Undid Gemini’s last edit. Your scenes are back to how they were before it.')
+    setGeminiUndo(null)
   }
   return <div className="app-shell">
     <header className="topbar">
@@ -1112,6 +1138,9 @@ function App() {
           pendingChanges={pendingChanges}
           scenes={scenes}
           assets={assets}
+          changeLog={assistantLog}
+          canUndoEdit={canUndoGemini}
+          undoGeminiEdit={undoGeminiEdit}
           setPendingChanges={setPendingChanges}
           askAssistant={askAssistant}
           applyAssistantChanges={applyAssistantChanges}

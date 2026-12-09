@@ -1,6 +1,7 @@
 import { Sparkles, WandSparkles } from 'lucide-react'
 import type { Asset, EditAction, Scene } from '../types'
 import { describeAction } from '../utils/describeAction'
+import type { AssistantLogEntry } from '../utils/assistantLog'
 
 interface Props {
   assistantInput: string
@@ -10,6 +11,9 @@ interface Props {
   pendingChanges: EditAction[]
   scenes: Scene[]
   assets: ReadonlyArray<Pick<Asset, 'id' | 'name'>>
+  changeLog: AssistantLogEntry[]
+  canUndoEdit: boolean
+  undoGeminiEdit: () => void
   setPendingChanges: (actions: EditAction[]) => void
   askAssistant: () => void
   applyAssistantChanges: () => void
@@ -23,6 +27,9 @@ export function AssistantPanel({
   pendingChanges,
   scenes,
   assets,
+  changeLog,
+  canUndoEdit,
+  undoGeminiEdit,
   setPendingChanges,
   askAssistant,
   applyAssistantChanges,
@@ -33,6 +40,9 @@ export function AssistantPanel({
             <div className="ai-change-heading"><strong>Proposed timeline edits</strong><span>{pendingChanges.length} changes</span></div>
             <div className="ai-change-list">{pendingChanges.map((action,index) => <div className="ai-change-item" key={`${action.type}-${index}`}><strong>{describeAction(action, scenes, assets)}</strong></div>)}</div>
             <div className="ai-change-actions"><button type="button" onClick={()=>setPendingChanges([])}>Discard</button><button type="button" onClick={applyAssistantChanges}>Apply changes</button></div>
-          </div>}</div>
+          </div>}
+          {changeLog.length > 0 && <div className="ai-change-review"><div className="ai-change-heading"><strong>Last Gemini edit</strong><span>{changeLog.length} {changeLog.length === 1 ? 'entry' : 'entries'}</span></div><div className="ai-change-list">{changeLog.map((entry, index) => <div className="ai-change-item" key={`${index}-${entry.status}`}><strong>{entry.status === 'applied' ? '✓ ' : entry.status === 'skipped' ? '⚠ ' : ''}{entry.text}</strong></div>)}</div></div>}
+          {canUndoEdit && <div className="ai-change-actions"><button type="button" onClick={() => undoGeminiEdit()}>Undo Gemini’s last edit</button></div>}
+        </div>
   )
 }
