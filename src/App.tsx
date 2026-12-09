@@ -74,6 +74,13 @@ function App() {
   const [assistantInput, setAssistantInput] = useState('')
   const [assistantReply, setAssistantReply] = useState('')
   const [assistantBusy, setAssistantBusy] = useState(false)
+  const [autoApplyAssistant, setAutoApplyAssistantState] = useState<boolean>(() => {
+    try { return localStorage.getItem('story-studio-assistant-autoapply') !== '0' } catch { return true }
+  })
+  function setAutoApplyAssistant(value: boolean) {
+    setAutoApplyAssistantState(value)
+    try { localStorage.setItem('story-studio-assistant-autoapply', value ? '1' : '0') } catch { /* storage unavailable */ }
+  }
   const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
   const [assistantLog, setAssistantLog] = useState<AssistantLogEntry[]>([])
   const [geminiUndo, setGeminiUndo] = useState<AssistantUndoState | null>(null)
@@ -892,8 +899,13 @@ function App() {
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'The assistant could not respond.')
+      const proposed: EditAction[] = Array.isArray(data.actions) ? data.actions : []
       setAssistantReply(data.reply || 'I could not generate a response.')
-      setPendingChanges(Array.isArray(data.actions) ? data.actions : [])
+      if (autoApplyAssistant && proposed.length > 0) {
+        applyActions(proposed, 'auto')
+      } else {
+        setPendingChanges(proposed)
+      }
       setAssistantInput('')
     } catch (error) {
       setAssistantReply(error instanceof Error ? error.message : 'Something went wrong. Please try again.')
@@ -1141,6 +1153,8 @@ function App() {
           changeLog={assistantLog}
           canUndoEdit={canUndoGemini}
           undoGeminiEdit={undoGeminiEdit}
+          autoApply={autoApplyAssistant}
+          setAutoApply={setAutoApplyAssistant}
           setPendingChanges={setPendingChanges}
           askAssistant={askAssistant}
           applyAssistantChanges={applyAssistantChanges}
