@@ -1,6 +1,6 @@
-import type { EditAction, Scene } from '../types'
+import type { Asset, EditAction, Scene } from '../types'
 
-export function describeAction(action: EditAction, scenes: Scene[]): string {
+export function describeAction(action: EditAction, scenes: Scene[], assets: ReadonlyArray<Pick<Asset, 'id' | 'name'>> = []): string {
   if (action.type === 'add_scene') {
     return `Added scene “${action.title}” (${action.duration}s)`
   }
@@ -21,8 +21,10 @@ export function describeAction(action: EditAction, scenes: Scene[]): string {
       return `${label}: ${action.motion} motion${action.amount === undefined ? '' : ` (strength ${action.amount})`}`
     case 'set_scene_transition':
       return `${label}: transition set to ${action.transition}`
-    case 'assign_scene_image':
-      return `${label}: image assigned (asset ${action.assetId})`
+    case 'assign_scene_image': {
+      const assetName = assets.find(asset => asset.id === action.assetId)?.name
+      return assetName ? `${label}: image “${assetName}” assigned` : `${label}: image assigned`
+    }
     case 'delete_scene':
       return `Deleted ${label}`
     case 'move_scene': {

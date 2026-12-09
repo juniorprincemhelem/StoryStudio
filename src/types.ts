@@ -1,3 +1,4 @@
+export type Asset = { id: string; name: string; url: string; type: string; kind?: 'character' }
 export type CharacterPrompt = { backgroundHex: string; reason: string; avoidColors: string[]; prompt: string }
 export type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'float'
 export type EyeStyle = 'round' | 'oval' | 'dot'

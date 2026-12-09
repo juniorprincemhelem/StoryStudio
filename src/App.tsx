@@ -7,7 +7,7 @@ import { detectAudioPauses } from './utils/audio'
 import { getPacing } from './utils/pacing'
 import { smoothBeatOrder } from './utils/order'
 import { time } from './utils/time'
-import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, EditAction, HistorySnapshot, SavedProject } from './types'
+import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, Asset, EditAction, HistorySnapshot, SavedProject } from './types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
@@ -34,7 +34,7 @@ function App() {
   const [confirmClearKeyframes, setConfirmClearKeyframes] = useState(false)
   const keyframeTimelineRef = useRef<HTMLDivElement>(null)
   const keyframeDragRef = useRef<{id:string;pointerId:number}|null>(null)
-  const [assets, setAssets] = useState<{id:string; name:string; url:string; type:string; kind?:'character'}[]>([])
+  const [assets, setAssets] = useState<Asset[]>([])
   const scenesRef = useRef(scenes)
   const activeRef = useRef(active)
   const assetsRef = useRef(assets)
@@ -1111,6 +1111,7 @@ function App() {
           assistantReply={assistantReply}
           pendingChanges={pendingChanges}
           scenes={scenes}
+          assets={assets}
           setPendingChanges={setPendingChanges}
           askAssistant={askAssistant}
           applyAssistantChanges={applyAssistantChanges}
