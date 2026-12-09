@@ -2,16 +2,17 @@ import { initialScenes, PROJECT_STORAGE_KEY } from './constants'
 import { AssistantPanel } from './components/AssistantPanel'
 import { CharacterPromptBuilder } from './components/CharacterPromptBuilder'
 import { ExportDialog } from './components/ExportDialog'
-import { CastPanel } from './components/CastPanel'
+import { CastPanel, type CastResult } from './components/CastPanel'
 import { ChromaKeyDialog } from './components/ChromaKeyDialog'
-import type { CastResult } from './components/CastPanel'
 import { loadSavedProject, openMediaDatabase } from './storage'
 import { getCharacterTransformAtTime } from './utils/animation'
 import { detectAudioPauses } from './utils/audio'
 import { getPacing } from './utils/pacing'
 import { smoothBeatOrder } from './utils/order'
 import { time } from './utils/time'
-import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, EditAction, HistorySnapshot, SavedProject } from './types'
+import type { MotionPreset, EyeStyle, LookDirection, Easing, CharacterEyeLayer, CharacterLookKeyframe, CharacterTransformKeyframe, CharacterBlinkSettings, CharacterLayer, Scene, SyncScene, AssetMatch, Asset, EditAction, HistorySnapshot, SavedProject } from './types'
+import type { AssistantLogEntry, AssistantUndoState } from './utils/assistantLog'
+import { describeAction } from './utils/describeAction'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Film, FolderOpen, Images, Layers3, Music2, Play, Pause, Plus, Settings2, Sparkles, Upload, WandSparkles, Clock3, ChevronDown, Search, Trash2, Undo2, Redo2, MoreHorizontal, Scissors, Volume2, MonitorPlay } from 'lucide-react'
 
@@ -48,7 +49,13 @@ function App() {
   const [confirmClearKeyframes, setConfirmClearKeyframes] = useState(false)
   const keyframeTimelineRef = useRef<HTMLDivElement>(null)
   const keyframeDragRef = useRef<{id:string;pointerId:number}|null>(null)
-  const [assets, setAssets] = useState<{id:string; name:string; url:string; type:string; kind?:'character'}[]>([])
+  const [assets, setAssets] = useState<Asset[]>([])
+  const scenesRef = useRef(scenes)
+  const activeRef = useRef(active)
+  const assetsRef = useRef(assets)
+  scenesRef.current = scenes
+  activeRef.current = active
+  assetsRef.current = assets
   const [mediaView, setMediaView] = useState<'grid'|'list'>('grid')
   const [mediaSearch, setMediaSearch] = useState('')
   const [audioTrack, setAudioTrack] = useState<{name:string; url:string; duration:number; peaks:number[]} | null>(null)
@@ -84,7 +91,17 @@ function App() {
   const [assistantInput, setAssistantInput] = useState('')
   const [assistantReply, setAssistantReply] = useState('')
   const [assistantBusy, setAssistantBusy] = useState(false)
+  const [autoApplyAssistant, setAutoApplyAssistantState] = useState<boolean>(() => {
+    try { return localStorage.getItem('story-studio-assistant-autoapply') !== '0' } catch { return true }
+  })
+  function setAutoApplyAssistant(value: boolean) {
+    setAutoApplyAssistantState(value)
+    try { localStorage.setItem('story-studio-assistant-autoapply', value ? '1' : '0') } catch { /* storage unavailable */ }
+  }
   const [pendingChanges, setPendingChanges] = useState<EditAction[]>([])
+  const [assistantLog, setAssistantLog] = useState<AssistantLogEntry[]>([])
+  const [geminiUndo, setGeminiUndo] = useState<AssistantUndoState | null>(null)
+  const canUndoGemini = useMemo(() => geminiUndo !== null && JSON.stringify(scenes) === geminiUndo.afterKey, [geminiUndo, scenes])
   const inputRef = useRef<HTMLInputElement>(null)
   const characterInputRef = useRef<HTMLInputElement>(null)
   const chromaInputRef = useRef<HTMLInputElement>(null)
@@ -958,15 +975,45 @@ function App() {
         return { ...scene, id }
       })
       if (scenesWithIds.some((scene, index) => scene.id !== scenes[index].id)) setScenes(scenesWithIds)
+      const assistantAssets = assets.slice(0, 300).flatMap(asset => {
+        const kind = asset.kind === 'character' ? 'character'
+          : asset.type.startsWith('image/') ? 'image'
+          : asset.type.startsWith('audio/') ? 'audio'
+          : asset.type.startsWith('video/') ? 'video'
+          : null
+        return kind ? [{ id: asset.id, name: asset.name.slice(0, 120), kind }] : []
+      })
       const response = await fetch('/api/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, project, scenes: scenesWithIds.map(({id,title,duration,note}) => ({id,title,duration,note})) }),
+        body: JSON.stringify({
+          message,
+          project,
+          scenes: scenesWithIds.map(scene => ({
+            id: scene.id,
+            title: scene.title,
+            duration: scene.duration,
+            note: scene.note,
+            ...(scene.motion !== undefined && scene.motion !== null ? { motion: scene.motion } : {}),
+            ...(scene.motionAmount !== undefined && scene.motionAmount !== null ? { motionAmount: scene.motionAmount } : {}),
+            ...(scene.transitionIn !== undefined && scene.transitionIn !== null ? { transitionIn: scene.transitionIn } : {}),
+            ...(scene.shotFraming !== undefined && scene.shotFraming !== null ? { shotFraming: scene.shotFraming } : {}),
+            ...(scene.shotMotion !== undefined && scene.shotMotion !== null ? { shotMotion: scene.shotMotion } : {}),
+            ...(typeof scene.image === 'string' && assets.some(asset => asset.id === scene.image) ? { imageAssetId: scene.image } : {}),
+          })),
+          assets: assistantAssets,
+          beatCount: syncPlan.length,
+        }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'The assistant could not respond.')
+      const proposed: EditAction[] = Array.isArray(data.actions) ? data.actions : []
       setAssistantReply(data.reply || 'I could not generate a response.')
-      setPendingChanges(Array.isArray(data.actions) ? data.actions : [])
+      if (autoApplyAssistant && proposed.length > 0) {
+        applyActions(proposed, 'auto')
+      } else {
+        setPendingChanges(proposed)
+      }
       setAssistantInput('')
     } catch (error) {
       setAssistantReply(error instanceof Error ? error.message : 'Something went wrong. Please try again.')
@@ -974,19 +1021,116 @@ function App() {
       setAssistantBusy(false)
     }
   }
-  function applyAssistantChanges() {
-    if (!pendingChanges.length) return
-    setScenes(currentScenes => currentScenes.map(scene => {
-      const edits = pendingChanges.filter(action => action.sceneId === scene.id)
-      return edits.reduce((updated, action) => {
-        if (action.type === 'set_scene_duration') return { ...updated, duration: action.duration }
-        if (action.type === 'rename_scene') return { ...updated, title: action.title }
-        if (action.type === 'update_scene_note') return { ...updated, note: action.note }
-        return updated
-      }, scene)
-    }))
+  function applyActions(actions: EditAction[], source: 'auto' | 'manual'): { applied: number; skipped: number; ok: boolean } {
+    if (!actions.length) return { applied: 0, skipped: 0, ok: false }
+    const originalScenes = scenesRef.current
+    const originalActive = activeRef.current
+    const currentAssets = assetsRef.current
+    const originalActiveIndex = Math.max(0, originalScenes.findIndex(scene => scene.id === originalActive))
+    let workingScenes = [...originalScenes]
+    const log: AssistantLogEntry[] = []
+    let applied = 0
+    let skipped = 0
+    let nextSceneId = Math.max(0, ...workingScenes.map(scene => scene.id)) + 1
+    const skip = (text: string) => {
+      skipped++
+      log.push({ status: 'skipped', text: `${text} — not applied (target not found or invalid)` })
+    }
+
+    for (const action of actions) {
+      const text = describeAction(action, workingScenes, currentAssets)
+      if (action.type === 'add_scene') {
+        if (action.afterSceneId !== null && !workingScenes.some(scene => scene.id === action.afterSceneId)) {
+          skip(text)
+          continue
+        }
+        const newId = nextSceneId++
+        const newScene: Scene = {
+          id: newId,
+          title: action.title,
+          duration: action.duration,
+          color: ['#394c66', '#5a4055', '#435b52'][newId % 3],
+          note: action.note,
+        }
+        const insertAt = action.afterSceneId === null ? 0 : workingScenes.findIndex(scene => scene.id === action.afterSceneId) + 1
+        workingScenes.splice(insertAt, 0, newScene)
+        applied++
+        log.push({ status: 'applied', text })
+        continue
+      }
+
+      const targetIndex = workingScenes.findIndex(scene => scene.id === action.sceneId)
+      if (targetIndex < 0) {
+        skip(text)
+        continue
+      }
+
+      if (action.type === 'set_scene_duration') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], duration: action.duration }
+      } else if (action.type === 'rename_scene') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], title: action.title }
+      } else if (action.type === 'update_scene_note') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], note: action.note }
+      } else if (action.type === 'set_scene_motion') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], motion: action.motion, ...(action.amount === undefined ? {} : { motionAmount: action.amount }) }
+      } else if (action.type === 'set_scene_transition') {
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], transitionIn: action.transition }
+      } else if (action.type === 'assign_scene_image') {
+        const asset = currentAssets.find(item => item.id === action.assetId && item.type.startsWith('image/') && item.kind !== 'character')
+        if (!asset) {
+          skip(text)
+          continue
+        }
+        // Match assignImageToScene(): store the selected media id in Scene.image.
+        workingScenes[targetIndex] = { ...workingScenes[targetIndex], image: action.assetId }
+      } else if (action.type === 'delete_scene') {
+        workingScenes.splice(targetIndex, 1)
+      } else if (action.type === 'move_scene') {
+        if (action.afterSceneId !== null && !workingScenes.some(scene => scene.id === action.afterSceneId)) {
+          skip(text)
+          continue
+        }
+        if (action.afterSceneId === action.sceneId) {
+          skip(text)
+          continue
+        }
+        const [movingScene] = workingScenes.splice(targetIndex, 1)
+        const insertAt = action.afterSceneId === null ? 0 : workingScenes.findIndex(scene => scene.id === action.afterSceneId) + 1
+        workingScenes.splice(insertAt, 0, movingScene)
+      }
+      applied++
+      log.push({ status: 'applied', text })
+    }
+
+    if (workingScenes.length === 0) {
+      setAssistantReply(reply => reply + '\n\nCould not apply these changes because they would leave your timeline with no scenes. Your original scenes were kept.')
+      return { applied, skipped, ok: false }
+    }
+
+    const nextActive = workingScenes.some(scene => scene.id === originalActive)
+      ? originalActive
+      : workingScenes[Math.min(originalActiveIndex, workingScenes.length - 1)].id
+    if (applied > 0) {
+      setGeminiUndo({ before: originalScenes, beforeActive: originalActive, afterKey: JSON.stringify(workingScenes), label: `${applied} change${applied === 1 ? '' : 's'}` })
+    }
+    setAssistantLog(log)
+    setScenes(workingScenes)
+    setActive(nextActive)
     setPendingChanges([])
-    setAssistantReply(reply => reply + '\n\nChanges applied to your timeline.')
+    setAssistantReply(reply => reply + `\n\n${source === 'auto' ? 'Applied automatically' : 'Changes applied'}. ${applied} applied; ${skipped} skipped.`)
+    return { applied, skipped, ok: true }
+  }
+  function applyAssistantChanges() {
+    applyActions(pendingChanges, 'manual')
+  }
+  function undoGeminiEdit() {
+    if (!geminiUndo || !canUndoGemini) return
+    const safeActive = geminiUndo.before.some(scene => scene.id === geminiUndo.beforeActive) ? geminiUndo.beforeActive : geminiUndo.before[0]?.id
+    setScenes(geminiUndo.before)
+    if (safeActive !== undefined) setActive(safeActive)
+    setAssistantLog([{ status: 'info', text: `Undid Gemini’s last edit (${geminiUndo.label}).` }])
+    setAssistantReply('Undid Gemini’s last edit. Your scenes are back to how they were before it.')
+    setGeminiUndo(null)
   }
   return <div className="app-shell">
     <header className="topbar">
@@ -1131,6 +1275,12 @@ function App() {
           assistantReply={assistantReply}
           pendingChanges={pendingChanges}
           scenes={scenes}
+          assets={assets}
+          changeLog={assistantLog}
+          canUndoEdit={canUndoGemini}
+          undoGeminiEdit={undoGeminiEdit}
+          autoApply={autoApplyAssistant}
+          setAutoApply={setAutoApplyAssistant}
           setPendingChanges={setPendingChanges}
           askAssistant={askAssistant}
           applyAssistantChanges={applyAssistantChanges}
