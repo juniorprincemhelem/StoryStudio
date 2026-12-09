@@ -942,12 +942,13 @@ function App() {
     })
     if(!next.length){setAssistantReply('No matched images are ready to assemble.');return}
     setScenes(next)
-    setPreSmoothMatches(null)
     setActive(next[0].id)
     setPendingChanges([])
-    setSyncPlan([])
-    setAssetMatches([])
-    if(!visuals) setTab('Scenes')
+    if(visuals) {
+      setPreSmoothMatches(null)
+      setSyncPlan([])
+      setAssetMatches([])
+    }
     setAssistantReply(visuals ? `Built ${next.length} timeline scenes from your casting while preserving narration timing.` : `AI pacing assembled ${assetMatches.length} Flow images across ${next.length} editable timeline clips. Beats without a matched image remain as timed narration scenes, and each beat keeps its original duration.`)
   }
   function applySyncPlan() {
